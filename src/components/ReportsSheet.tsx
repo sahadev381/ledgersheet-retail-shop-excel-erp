@@ -1,0 +1,381 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, BarChart3 } from 'lucide-react';
+import {
+  fetchAgingReport,
+  fetchInventoryAlerts,
+  fetchItemProfit,
+  fetchProfitLoss,
+  fetchTdsRegister,
+  fetchVatReturn,
+} from '../lib/erpService';
+import { exportSheetFile } from '../lib/excelIO';
+import { waPhone } from './PartyLedgerModal';
+import { AgingReport, ItemProfitReport, ProfitLossReport } from '../types/accounting';
+import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
+
+interface ReportsSheetProps {
+  currency: CurrencyCode;
+  suppliers: Supplier[];
+  shopName: string;
+}
+
+type TabId = 'pl' | 'aging' | 'item' | 'reorder' | 'tax';
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'pl', label: 'Profit & Loss' },
+  { id: 'aging', label: 'Udhaaro Aging' },
+  { id: 'item', label: 'Item-wise Profit' },
+  { id: 'reorder', label: 'Low-Stock Reorder' },
+  { id: 'tax', label: 'VAT / TDS Summary' },
+];
+
+function fyStartYear(today = new Date()): number {
+  const y = today.getFullYear();
+  const m = today.getMonth(); // 0-based; July = 6
+  const d = today.getDate();
+  return m > 6 || (m === 6 && d >= 16) ? y : y - 1;
+}
+
+function fyRange(offsetYears: number): { from: string; to: string } {
+  const startYear = fyStartYear() - offsetYears;
+  const from = `${startYear}-07-16`;
+  const to = offsetYears === 0 ? todayIso() : `${startYear + 1}-07-15`;
+  return { from, to };
+}
+
+const inputCls =
+  'px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white outline-none focus:border-[#107c41]';
+
+function MetricCard({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5">
+      <p className="text-[10px] uppercase tracking-wide text-slate-400">{label}</p>
+      <p className={`text-base font-bold tabular-nums ${tone ?? 'text-slate-900'}`}>{value}</p>
+    </div>
+  );
+}
+
+export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProps) {
+  const [tab, setTab] = useState<TabId>('pl');
+  const [preset, setPreset] = useState('current-fy');
+  const [from, setFrom] = useState(() => fyRange(0).from);
+  const [to, setTo] = useState(() => fyRange(0).to);
+  const [partyType, setPartyType] = useState<'customer' | 'supplier'>('customer');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [pl, setPl] = useState<ProfitLossReport | null>(null);
+  const [aging, setAging] = useState<AgingReport | null>(null);
+  const [itemProfit, setItemProfit] = useState<ItemProfitReport | null>(null);
+  const [alerts, setAlerts] = useState<InventoryAlerts | null>(null);
+  const [vat, setVat] = useState<any>(null);
+  const [tds, setTds] = useState<any>(null);
+
+  const applyPreset = (name: string) => {
+    setPreset(name);
+    const now = new Date();
+    if (name === 'current-fy') { const r = fyRange(0); setFrom(r.from); setTo(r.to); }
+    else if (name === 'prev-fy') { const r = fyRange(1); setFrom(r.from); setTo(r.to); }
+    else if (name === 'this-month') {
+      setFrom(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`);
+      setTo(todayIso());
+    } else if (name === 'last-30') {
+      setFrom(new Date(now.getTime() - 29 * 86400000).toISOString().slice(0, 10));
+      setTo(todayIso());
+    } else if (name === 'all') {
+      setFrom('2000-01-01');
+      setTo(todayIso());
+    }
+  };
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (tab === 'pl') setPl(await fetchProfitLoss({ from, to }));
+      else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
+      else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
+      else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
+      else if (tab === 'tax') {
+        const [v, t] = await Promise.all([fetchVatReturn(from, to, 'monthly'), fetchTdsRegister({ from, to })]);
+        setVat(v);
+        setTds(t);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load report.');
+    } finally {
+      setLoading(false);
+    }
+  }, [tab, from, to, partyType]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const reorderGroups = useMemo(() => {
+    if (!alerts) return [];
+    const need = [...alerts.lowStock, ...alerts.outOfStock];
+    const groups = new Map<string, { supplierName: string; phone: string; lines: string[]; estCost: number }>();
+    for (const item of need) {
+      const name = item.supplierName || 'No Supplier';
+      const supplier = suppliers.find((s) => s.name === name);
+      const qtyNeeded = Math.max(1, Math.round(item.reorderLevel * 2 - item.stockQty));
+      const g = groups.get(name) ?? { supplierName: name, phone: supplier?.phone ?? '', lines: [], estCost: 0 };
+      g.lines.push(`${item.name} (${item.sku}) x${qtyNeeded}`);
+      groups.set(name, g);
+    }
+    return [...groups.values()];
+  }, [alerts, suppliers]);
+
+  const exportCurrent = () => {
+    if (tab === 'pl' && pl) {
+      exportSheetFile('Profit & Loss', ['Account', 'Amount'], [
+        ...pl.income.map((r) => [`Income — ${r.name}`, r.amount]),
+        ['Total Income', pl.totalIncome],
+        ...pl.expenses.map((r) => [`Expense — ${r.name}`, r.amount]),
+        ['Gross Profit', pl.grossProfit],
+        ['Net Profit', pl.netProfit],
+      ], 'xlsx');
+    } else if (tab === 'aging' && aging) {
+      exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
+        p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
+      ]), 'xlsx');
+    } else if (tab === 'item' && itemProfit) {
+      exportSheetFile('Item-wise Profit', ['SKU', 'Product', 'Qty Sold', 'Revenue', 'Gross Profit', 'Margin %'], itemProfit.rows.map((r) => [
+        r.sku, r.productName, r.qtySold, r.revenue, r.grossProfit, r.marginPct,
+      ]), 'xlsx');
+    } else if (tab === 'reorder' && alerts) {
+      const rows = [...alerts.lowStock, ...alerts.outOfStock].map((i) => [
+        i.sku, i.name, i.supplierName ?? '', i.stockQty, i.reorderLevel, Math.max(1, Math.round(i.reorderLevel * 2 - i.stockQty)),
+      ]);
+      exportSheetFile('Low-Stock Reorder', ['SKU', 'Product', 'Supplier', 'Stock', 'Reorder Level', 'Suggested Order Qty'], rows, 'xlsx');
+    } else if (tab === 'tax' && vat) {
+      exportSheetFile('VAT TDS Summary', ['Head', 'Amount'], [
+        ['Taxable Sales', vat.sales.taxableSales],
+        ['Output VAT (net)', vat.sales.netOutputVat],
+        ['Taxable Purchases', vat.purchases.taxablePurchases],
+        ['Input VAT (net)', vat.purchases.netInputVat],
+        ['Net VAT Payable', vat.netVatPayable],
+        ['TDS Withheld (period)', tds?.totalTds ?? 0],
+        ['TDS Payable Balance', tds?.payable?.balance ?? 0],
+      ], 'xlsx');
+    }
+  };
+
+  const money = (n: number) => formatMoney(Math.round(n * 100) / 100, currency);
+
+  return (
+    <div className="flex-1 min-h-0 overflow-auto p-4">
+      <div className="max-w-6xl mx-auto">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <BarChart3 className="w-4 h-4" /> Reports
+          </h2>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <select value={preset} onChange={(e) => applyPreset(e.target.value)} className={inputCls} aria-label="Period preset">
+              <option value="current-fy">Current FY</option>
+              <option value="prev-fy">Previous FY</option>
+              <option value="this-month">This Month</option>
+              <option value="last-30">Last 30 Days</option>
+              <option value="all">All Time</option>
+              <option value="custom">Custom</option>
+            </select>
+            <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPreset('custom'); }} className={inputCls} aria-label="From date" />
+            <span className="text-xs text-slate-400">→</span>
+            <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPreset('custom'); }} className={inputCls} aria-label="To date" />
+            <button type="button" onClick={exportCurrent} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] hover:bg-[#0d6835] rounded-md">
+              <Download className="w-3.5 h-3.5" /> Excel
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 mb-4">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-full border ${
+                tab === t.id ? 'bg-[#107c41] text-white border-[#107c41]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+          {tab === 'aging' && (
+            <div className="inline-flex items-center p-0.5 bg-slate-200/70 rounded-full ml-2">
+              <button type="button" onClick={() => setPartyType('customer')} className={`px-2.5 py-1 rounded-full text-[11px] font-medium ${partyType === 'customer' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}>Customer Udhaaro</button>
+              <button type="button" onClick={() => setPartyType('supplier')} className={`px-2.5 py-1 rounded-full text-[11px] font-medium ${partyType === 'supplier' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}>Supplier Peyable</button>
+            </div>
+          )}
+        </div>
+
+        {error && <p className="text-[11.5px] text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 mb-3">{error}</p>}
+        {loading && <p className="text-sm text-slate-500 py-8 text-center">Loading report…</p>}
+
+        {!loading && tab === 'pl' && pl && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Income" value={money(pl.totalIncome)} tone="text-emerald-700" />
+              <MetricCard label="COGS" value={money(pl.totalCogs)} tone="text-red-600" />
+              <MetricCard label="Gross Profit" value={money(pl.grossProfit)} tone={pl.grossProfit >= 0 ? 'text-[#107c41]' : 'text-red-600'} />
+              <MetricCard label="Net Profit" value={money(pl.netProfit)} tone={pl.netProfit >= 0 ? 'text-[#107c41]' : 'text-red-600'} />
+            </div>
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Income</h3>
+                {pl.income.map((r) => (
+                  <div key={r.accountId} className="flex justify-between text-xs py-1"><span className="text-slate-600">{r.name}</span><span className="tabular-nums font-medium">{money(r.amount)}</span></div>
+                ))}
+                {pl.income.length === 0 && <p className="text-xs text-slate-400">No income in this period.</p>}
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Expenses</h3>
+                {pl.expenses.map((r) => (
+                  <div key={r.accountId} className="flex justify-between text-xs py-1"><span className="text-slate-600">{r.name}</span><span className="tabular-nums font-medium">{money(r.amount)}</span></div>
+                ))}
+                {pl.expenses.length === 0 && <p className="text-xs text-slate-400">No expenses in this period.</p>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'aging' && aging && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+              <MetricCard label="Total Due" value={money(aging.total)} tone="text-amber-700" />
+              <MetricCard label="0–30 days" value={money(aging.buckets['0-30'])} />
+              <MetricCard label="31–60 days" value={money(aging.buckets['31-60'])} />
+              <MetricCard label="61–90 days" value={money(aging.buckets['61-90'])} tone="text-orange-600" />
+              <MetricCard label="90+ days" value={money(aging.buckets['90+'])} tone="text-red-600" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Party</th><th className="px-3 py-2 font-medium text-right">Invoices</th><th className="px-3 py-2 font-medium text-right">0–30</th><th className="px-3 py-2 font-medium text-right">31–60</th><th className="px-3 py-2 font-medium text-right">61–90</th><th className="px-3 py-2 font-medium text-right">90+</th><th className="px-3 py-2 font-medium text-right">Total Due</th>
+                </tr></thead>
+                <tbody>
+                  {aging.parties.map((p) => (
+                    <tr key={p.partyName} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 font-medium text-slate-800">{p.partyName}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{p.invoiceCount}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['0-30'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['31-60'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['61-90'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['90+'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold">{money(p.total)}</td>
+                    </tr>
+                  ))}
+                  {aging.parties.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">No outstanding invoices.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'item' && itemProfit && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+              <MetricCard label="Items Sold" value={String(itemProfit.totalQty)} />
+              <MetricCard label="Revenue" value={money(itemProfit.totalRevenue)} tone="text-emerald-700" />
+              <MetricCard label="Gross Profit" value={money(itemProfit.totalGrossProfit)} tone={itemProfit.totalGrossProfit >= 0 ? 'text-[#107c41]' : 'text-red-600'} />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Product</th><th className="px-3 py-2 font-medium text-right">Qty Sold</th><th className="px-3 py-2 font-medium text-right">Revenue</th><th className="px-3 py-2 font-medium text-right">Gross Profit</th><th className="px-3 py-2 font-medium text-right">Margin %</th>
+                </tr></thead>
+                <tbody>
+                  {itemProfit.rows.map((r) => (
+                    <tr key={`${r.sku}-${r.productName}`} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2"><span className="font-mono text-slate-400 mr-2">{r.sku}</span><span className="font-medium text-slate-800">{r.productName}</span></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.qtySold}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.revenue)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums font-medium ${r.grossProfit < 0 ? 'text-red-600' : ''}`}>{money(r.grossProfit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.marginPct.toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                  {itemProfit.rows.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-400">This period ma kunai sale chaina.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'reorder' && alerts && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+              <MetricCard label="Low Stock" value={String(alerts.lowStock.length)} tone="text-amber-700" />
+              <MetricCard label="Out of Stock" value={String(alerts.outOfStock.length)} tone="text-red-600" />
+              <MetricCard label="Expiring ≤30d" value={String(alerts.expiringBatches.length)} tone="text-orange-600" />
+            </div>
+            <div className="space-y-3">
+              {reorderGroups.map((g) => (
+                <div key={g.supplierName} className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-800">{g.supplierName}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{g.lines.join(' · ')}</p>
+                  </div>
+                  {g.phone ? (
+                    <a
+                      href={`https://wa.me/${waPhone(g.phone)}?text=${encodeURIComponent(`Namaskar ${g.supplierName}, ${shopName} bata reorder order: ${g.lines.join(', ')}. Kripaya price ra delivery time confirm garnuhos. Dhanyabad!`)}`}
+                      target="_blank" rel="noreferrer"
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-[#25D366] hover:opacity-90 rounded-md shrink-0"
+                    >
+                      WhatsApp Reorder
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 shrink-0">Supplier phone add garnuhos WhatsApp ko lagi</span>
+                  )}
+                </div>
+              ))}
+              {reorderGroups.length === 0 && (
+                <p className="text-sm text-slate-400 bg-white border border-slate-200 rounded-lg px-4 py-8 text-center">Low wa out-of-stock items chaina — sab stock healthy chha 🎉</p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'tax' && vat && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Net VAT Payable" value={money(vat.netVatPayable)} tone="text-amber-700" />
+              <MetricCard label="Output VAT (net)" value={money(vat.sales.netOutputVat)} />
+              <MetricCard label="Input VAT (net)" value={money(vat.purchases.netInputVat)} tone="text-emerald-700" />
+              <MetricCard label="TDS Payable Balance" value={money(tds?.payable?.balance ?? 0)} tone="text-slate-700" />
+            </div>
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Sales (VAT)</h3>
+                {[
+                  ['Taxable sales', vat.sales.taxableSales],
+                  ['Zero-rated', vat.sales.zeroRatedSales],
+                  ['Exempt', vat.sales.exemptSales],
+                  ['Credit notes (VAT)', vat.sales.creditNoteVat],
+                  ['Invoices', vat.sales.invoiceCount],
+                ].map(([k, v]) => (
+                  <div key={String(k)} className="flex justify-between text-xs py-1"><span className="text-slate-600">{k}</span><span className="tabular-nums font-medium">{typeof v === 'number' && String(k).includes('Invoices') ? v : money(Number(v))}</span></div>
+                ))}
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Purchases (VAT) &amp; TDS</h3>
+                {[
+                  ['Taxable purchases', vat.purchases.taxablePurchases],
+                  ['Input VAT eligible', vat.purchases.inputVatEligible],
+                  ['Debit notes (VAT)', vat.purchases.debitNoteInputVat],
+                ].map(([k, v]) => (
+                  <div key={String(k)} className="flex justify-between text-xs py-1"><span className="text-slate-600">{k}</span><span className="tabular-nums font-medium">{money(Number(v))}</span></div>
+                ))}
+                <div className="border-t border-slate-100 mt-2 pt-2">
+                  <div className="flex justify-between text-xs py-1"><span className="text-slate-600">TDS withheld (period)</span><span className="tabular-nums font-medium">{money(tds?.totalTds ?? 0)}</span></div>
+                  <div className="flex justify-between text-xs py-1"><span className="text-slate-600">TDS deposited (total)</span><span className="tabular-nums font-medium">{money(tds?.payable?.deposited ?? 0)}</span></div>
+                </div>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-3">Detail registers ra worksheet ko lagi Accounting sheet ko Sales/Purchase Register ra VAT Return tabs hernuhos.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

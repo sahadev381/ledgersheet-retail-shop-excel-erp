@@ -1,0 +1,400 @@
+import { useCallback, useEffect, useState } from 'react';
+import { X, FileDown } from 'lucide-react';
+import {
+  PAN_PATTERN,
+  ShopProfile,
+  ShopSettingsInput,
+  StaffMember,
+  StaffRole,
+  VAT_RETURN_FREQUENCIES,
+  VatReturnFrequency,
+} from '../types/erp';
+import { createStaff, deleteStaff, fetchStaff } from '../lib/erpService';
+import { downloadTemplate } from '../lib/excelIO';
+
+interface SettingsModalProps {
+  profile: ShopProfile;
+  currentRole?: StaffRole;
+  onSave: (updates: ShopSettingsInput) => Promise<void>;
+  onClose: () => void;
+}
+
+function cleanPan(val: string): string {
+  return val.replace(/[\s-]/g, '').trim();
+}
+
+export function SettingsModal({ profile, currentRole, onSave, onClose }: SettingsModalProps) {
+  const isOwner = currentRole === 'owner';
+  const canSeeStaff = isOwner || currentRole === 'manager';
+  const [shopName, setShopName] = useState(profile.shopName);
+  const [pan, setPan] = useState(profile.pan);
+  const [vatRegistered, setVatRegistered] = useState(profile.vatRegistered);
+  const [address, setAddress] = useState(profile.address);
+  const [taxRate, setTaxRate] = useState(String(profile.taxRate));
+  const [vatReturnFrequency, setVatReturnFrequency] = useState<VatReturnFrequency>(profile.vatReturnFrequency);
+  const [priceIncludesVat, setPriceIncludesVat] = useState(profile.priceIncludesVat);
+  const [invoicePrefix, setInvoicePrefix] = useState(profile.invoicePrefix || 'INV');
+  const [storeEnabled, setStoreEnabled] = useState(profile.storeEnabled ?? false);
+  const [storeSlug, setStoreSlug] = useState(profile.storeSlug ?? '');
+  const [shopPhone, setShopPhone] = useState(profile.phone ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [staffForm, setStaffForm] = useState({ username: '', password: '', displayName: '', role: 'cashier' as 'manager' | 'cashier', pin: '' });
+  const [staffBusy, setStaffBusy] = useState(false);
+
+  const loadStaff = useCallback(async () => {
+    if (!canSeeStaff) return;
+    try {
+      setStaff(await fetchStaff());
+    } catch {
+      // Staff list is ancillary; main settings still work for managers if it fails.
+    }
+  }, [canSeeStaff]);
+
+  useEffect(() => {
+    void loadStaff();
+  }, [loadStaff]);
+
+  const handleAddStaff = async () => {
+    setStaffBusy(true);
+    setError('');
+    try {
+      const created = await createStaff({
+        username: staffForm.username.trim(),
+        password: staffForm.password,
+        displayName: staffForm.displayName.trim() || undefined,
+        role: staffForm.role,
+        pin: staffForm.pin.trim() || undefined,
+      });
+      setStaff((prev) => [...prev, created]);
+      setStaffForm({ username: '', password: '', displayName: '', role: 'cashier', pin: '' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add staff member.');
+    } finally {
+      setStaffBusy(false);
+    }
+  };
+
+  const handleDeleteStaff = async (member: StaffMember) => {
+    setStaffBusy(true);
+    setError('');
+    try {
+      await deleteStaff(member.userId);
+      setStaff((prev) => prev.filter((m) => m.userId !== member.userId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove staff member.');
+    } finally {
+      setStaffBusy(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const normalizedPan = cleanPan(pan);
+    if (normalizedPan && !PAN_PATTERN.test(normalizedPan)) {
+      setError('PAN must be exactly 9 digits (leave blank if not registered).');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave({
+        shopName: shopName.trim() || 'My Retail Shop',
+        currency: 'NPR',
+        taxRate: Math.max(0, Math.min(50, Number(taxRate) || 0)),
+        pan: normalizedPan,
+        vatRegistered,
+        address: address.trim(),
+        vatReturnFrequency,
+        priceIncludesVat,
+        invoicePrefix: invoicePrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'INV',
+        storeEnabled,
+        storeSlug: storeSlug.trim().toLowerCase(),
+        phone: shopPhone.trim(),
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg overflow-hidden shadow-xl max-h-[92vh] flex flex-col">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <h2 className="text-sm font-semibold text-slate-900">Workbook &amp; Tax Settings</h2>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700 rounded">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-auto text-xs">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Shop Name</label>
+            <input
+              type="text"
+              required
+              maxLength={100}
+              value={shopName}
+              onChange={(e) => setShopName(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">PAN Number (9 digits)</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={15}
+                placeholder="301234567"
+                value={pan}
+                onChange={(e) => setPan(e.target.value)}
+                className="w-full px-3 py-2 font-mono text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
+              />
+              <p className="text-[10.5px] text-slate-500 mt-1">Optional. Spaces and dashes are ignored.</p>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Invoice Number Prefix</label>
+              <input
+                type="text"
+                maxLength={10}
+                placeholder="INV"
+                value={invoicePrefix}
+                onChange={(e) => setInvoicePrefix(e.target.value.toUpperCase())}
+                className="w-full px-3 py-2 font-mono text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
+              />
+              <p className="text-[10.5px] text-slate-500 mt-1">
+                Auto numbers look like <span className="font-mono">{(invoicePrefix || 'INV').replace(/[^A-Z0-9]/g, '') || 'INV'}-2083-0001</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Shop Phone / WhatsApp</label>
+              <input
+                type="tel"
+                maxLength={40}
+                placeholder="+977 98XXXXXXXX"
+                value={shopPhone}
+                onChange={(e) => setShopPhone(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
+              />
+              <p className="text-[10.5px] text-slate-500 mt-1">Web shop checkout WhatsApp button yei number ma jancha.</p>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">Shop Address</label>
+            <input
+              type="text"
+              maxLength={160}
+              placeholder="New Road, Kathmandu, Nepal"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
+            />
+          </div>
+
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={vatRegistered}
+                onChange={(e) => setVatRegistered(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[#107c41]"
+              />
+              <span>
+                <span className="block font-semibold text-slate-800">VAT Registered Shop</span>
+                <span className="block text-[11px] text-slate-500 mt-0.5">
+                  Enable if your shop is registered for VAT in Nepal. Leave off for PAN-only shops (no VAT is charged on
+                  invoices).
+                </span>
+              </span>
+            </label>
+
+            {vatRegistered && (
+              <>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Default VAT Rate (%)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="50"
+                      value={taxRate}
+                      onChange={(e) => setTaxRate(e.target.value)}
+                      className="w-full px-3 py-2 font-mono text-sm tabular-nums border border-slate-200 rounded-md focus:border-[#107c41] outline-none bg-white"
+                    />
+                    <p className="text-[10.5px] text-slate-500 mt-1">Standard Nepal VAT rate is 13%.</p>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">VAT Return Frequency</label>
+                    <select
+                      value={vatReturnFrequency}
+                      onChange={(e) => setVatReturnFrequency(e.target.value as VatReturnFrequency)}
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none bg-white"
+                    >
+                      {VAT_RETURN_FREQUENCIES.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={priceIncludesVat}
+                    onChange={(e) => setPriceIncludesVat(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#107c41]"
+                  />
+                  <span>
+                    <span className="block font-medium text-slate-800">Selling prices include VAT (MRP inclusive)</span>
+                    <span className="block text-[11px] text-slate-500 mt-0.5">
+                      When enabled, VAT is extracted from the selling price instead of added on top.
+                    </span>
+                  </span>
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={storeEnabled}
+                onChange={(e) => setStoreEnabled(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[#107c41]"
+              />
+              <span>
+                <span className="block font-semibold text-slate-800">Online Storefront</span>
+                <span className="block text-[11px] text-slate-500 mt-0.5">
+                  Customers can browse products and place COD orders at <span className="font-mono">/shop?shop=&lt;your link name&gt;</span> without a
+                  LedgerSheet login. Orders appear in the Online Orders sheet; confirming one creates the sale and deducts stock.
+                </span>
+              </span>
+            </label>
+            <div className="pt-1">
+              <label className="block font-medium text-slate-700 mb-1">Store Link Name (custom slug)</label>
+              <div className="flex items-center gap-1">
+                <span className="font-mono text-slate-400">/shop?shop=</span>
+                <input
+                  type="text"
+                  maxLength={30}
+                  placeholder="my-shop (blank = use username)"
+                  value={storeSlug}
+                  onChange={(e) => setStoreSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                  className="flex-1 px-3 py-2 text-sm font-mono border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
+                />
+              </div>
+              <p className="text-[10.5px] text-slate-500 mt-1">3–30 characters: lowercase letters, numbers, dashes. Unique across shops.</p>
+            </div>
+          </div>
+
+          {canSeeStaff && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+              <p className="font-semibold text-slate-800">Staff Accounts</p>
+              <p className="text-[11px] text-slate-500">
+                Manager: day-to-day sabai (tax settings ra billing owner matra) · Cashier: POS/sales matra, cost/margin dekhdaina.
+              </p>
+              {staff.length === 0 ? (
+                <p className="text-[11px] text-slate-500">No staff accounts yet.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {staff.map((m) => (
+                    <li key={m.userId} className="flex items-center gap-2 bg-white border border-slate-200 rounded-md px-2.5 py-1.5">
+                      <span className="font-medium text-slate-800">{m.displayName}</span>
+                      <span className="text-slate-400">@{m.username}</span>
+                      <span className="ml-auto capitalize text-slate-600">{m.role}</span>
+                      {m.hasPin && <span className="text-[10px] text-slate-400">PIN set</span>}
+                      {isOwner && (
+                        <button
+                          type="button"
+                          disabled={staffBusy}
+                          onClick={() => void handleDeleteStaff(m)}
+                          className="text-[11px] font-medium text-red-600 hover:text-red-700 disabled:opacity-60"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {isOwner && (
+                <div className="bg-white border border-slate-200 rounded-md p-2.5 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input value={staffForm.username} onChange={(e) => setStaffForm({ ...staffForm, username: e.target.value })} placeholder="Staff username *" className="px-2.5 py-1.5 text-sm border border-slate-200 rounded-md outline-none focus:border-[#107c41]" />
+                    <input type="password" value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} placeholder="Password *" className="px-2.5 py-1.5 text-sm border border-slate-200 rounded-md outline-none focus:border-[#107c41]" />
+                    <input value={staffForm.displayName} onChange={(e) => setStaffForm({ ...staffForm, displayName: e.target.value })} placeholder="Display name (optional)" className="px-2.5 py-1.5 text-sm border border-slate-200 rounded-md outline-none focus:border-[#107c41]" />
+                    <input value={staffForm.pin} onChange={(e) => setStaffForm({ ...staffForm, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })} placeholder="4-digit PIN (manager approval)" inputMode="numeric" maxLength={4} className="px-2.5 py-1.5 text-sm border border-slate-200 rounded-md outline-none focus:border-[#107c41]" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select value={staffForm.role} onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value as 'manager' | 'cashier' })} className="px-2.5 py-1.5 text-sm border border-slate-200 rounded-md outline-none focus:border-[#107c41] bg-white">
+                      <option value="cashier">Cashier</option>
+                      <option value="manager">Manager</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={staffBusy || !staffForm.username.trim() || staffForm.password.length < 6}
+                      onClick={() => void handleAddStaff()}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] hover:bg-[#0d6835] disabled:opacity-60 rounded-md"
+                    >
+                      {staffBusy ? 'Adding…' : 'Add Staff'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-slate-200">
+            <p className="font-medium text-slate-700 mb-2">Excel Import Templates</p>
+            <div className="grid grid-cols-3 gap-2">
+              {(['inventory', 'sales', 'expenses'] as const).map((tpl) => (
+                <button
+                  key={tpl}
+                  type="button"
+                  onClick={() => downloadTemplate(tpl)}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-2 font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-md transition-colors capitalize"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>{tpl}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {error && (
+            <p className="text-[11.5px] text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</p>
+          )}
+
+          <div className="pt-2 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 font-medium text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 font-semibold text-white bg-[#107c41] hover:bg-[#0d6835] disabled:opacity-60 rounded-md transition-colors"
+            >
+              {saving ? 'Saving...' : 'Save Settings'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

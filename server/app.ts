@@ -1,0 +1,801 @@
+import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import {
+  authUser,
+  buildAuthUser,
+  clearSessionCookie,
+  createSession,
+  createStaff,
+  deleteStaff,
+  destroySession,
+  getSessionToken,
+  getSubscriptionState,
+  getUserFromRequest,
+  hashPassword,
+  isSubscriptionLocked,
+  listStaff,
+  requireAuth,
+  requireRole,
+  setOwnPin,
+  setSessionCookie,
+  updateStaffRole,
+  consumeApproval,
+  verifyManagerPin,
+  verifyPassword,
+} from './auth.ts';
+import { closeShift, getCurrentShift, openShift } from './posRepo.ts';
+import { createBatch, deleteBatch, getInventoryAlerts, listBatches } from './inventoryRepo.ts';
+import { convertEstimate, createEstimate, deleteEstimate, listEstimates, updateEstimateStatus } from './estimatesRepo.ts';
+import { createMoneyAccount, listMoneyAccounts, listMoneyMovements, recordMoneyPayment, transferBetweenMoneyAccounts } from './moneyRepo.ts';
+import { db, nowIso, ROOT_DIR, withTx } from './db.ts';
+import {
+  batchImportExpenses,
+  batchImportProducts,
+  batchImportSales,
+  createCustomer,
+  createExpense,
+  createProduct,
+  createPurchase,
+  createSale,
+  createSupplier,
+  deleteCustomer,
+  deleteExpense,
+  deleteProduct,
+  deletePurchase,
+  deleteSale,
+  deleteSupplier,
+  ensureShopProfile,
+  fetchAllWorkbookData,
+  publishFrontpage,
+  fetchBillTemplate,
+  saveBillTemplate,
+  saveScratchCell,
+  seedSampleRetailData,
+  updateCustomer,
+  updateExpense,
+  updateProduct,
+  updatePurchaseStatus,
+  updateSaleStatus,
+  updateShopSettings,
+  updateSupplier,
+} from './erpRepo.ts';
+import { createCoupon, createStoreOrder, deleteCoupon, getStoreCatalog, listCoupons, listStoreOrders, trackStoreOrder, updateStoreOrderStatus, validateCouponPublic } from './storeRepo.ts';
+import { HttpError } from './errors.ts';
+import { LIMITS } from '../src/types/erp.ts';
+import type { CurrencyCode } from '../src/types/erp.ts';
+import {
+  createCreditNote,
+  createDebitNote,
+  createManualJournalEntry,
+  recordSaleReceipt,
+  recordSupplierPayment,
+  recordTaxPayment,
+} from './accountingRepo.ts';
+import {
+  dateParam,
+  getAccountingSummary,
+  getAgingReport,
+  getBalanceSheetReport,
+  getCashBookReport,
+  getJournalEntry,
+  getJournalReport,
+  getLedgerReport,
+  getProfitLossReport,
+  getPurchaseRegisterReport,
+  getSalesRegisterReport,
+  getItemProfitReport,
+  getStockValuationReport,
+  getTdsRegisterReport,
+  getTdsSections,
+  getTrialBalanceReport,
+  getVatReturnReport,
+  listAccountBalances,
+  updateTdsSection,
+} from './accountingReports.ts';
+
+function queryStr(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/** Validates an optional `YYYY-MM-DD` query parameter; throws 400 when malformed. */
+function queryDate(value: unknown, label: string): string | null {
+  const raw = queryStr(value);
+  if (!raw) return null;
+  const parsed = dateParam(raw);
+  if (!parsed) throw new HttpError(400, `Invalid ${label} date.`);
+  return parsed;
+}
+
+// Usernames may be names with spaces, email-like strings, or Nepali/Unicode text.
+// \p{M} = combining marks (Devanagari matras), \u200c/\u200d = ZWNJ/ZWJ used in conjuncts.
+const USERNAME_RE = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._@\u200c\u200d-]*$/u;
+const MIN_USERNAME_LEN = 3;
+const MAX_USERNAME_LEN = 32;
+const MIN_PASSWORD_LEN = 6;
+const MAX_PASSWORD_LEN = 128;
+
+interface UserRow {
+  id: string;
+  username: string;
+  display_name: string;
+  password_hash: string;
+}
+
+function normalizeUsername(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/** Returns a specific error message for the first failed username rule, or null when valid. */
+function validateUsername(username: string): string | null {
+  const length = [...username].length;
+  if (length === 0) return 'Please enter a username.';
+  if (length < MIN_USERNAME_LEN) return `Username must be at least ${MIN_USERNAME_LEN} characters.`;
+  if (length > MAX_USERNAME_LEN) return `Username must be ${MAX_USERNAME_LEN} characters or fewer.`;
+  if (!USERNAME_RE.test(username)) {
+    return 'Username must start with a letter or number and can only contain letters, numbers, spaces, dots, dashes, underscores or @.';
+  }
+  return null;
+}
+
+export function createApp(): express.Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '2mb' }));
+
+  // ---------- Health ----------
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true, service: 'ledgersheet-api' });
+  });
+
+  // ---------- Auth ----------
+  app.post('/api/auth/register', (req: Request, res: Response) => {
+    const username = normalizeUsername(req.body?.username);
+    const password = String(req.body?.password ?? '');
+    const shopNameRaw = String(req.body?.shopName ?? '').trim();
+
+    const usernameError = validateUsername(username);
+    if (usernameError) throw new HttpError(400, usernameError);
+    if (password.length < MIN_PASSWORD_LEN || password.length > MAX_PASSWORD_LEN) {
+      throw new HttpError(400, `Password must be between ${MIN_PASSWORD_LEN} and ${MAX_PASSWORD_LEN} characters.`);
+    }
+    const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+    if (existing) throw new HttpError(409, 'That username is already taken.');
+
+    const uid = `usr_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const now = nowIso();
+    const passwordHash = hashPassword(password);
+    const shopName = (shopNameRaw || `${username}'s Shop`).slice(0, LIMITS.shopName);
+
+    const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    withTx(() => {
+      db.prepare(
+        'INSERT INTO users (id, username, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(uid, username, username, passwordHash, now);
+      db.prepare(
+        `INSERT INTO shops (owner_id, shop_name, currency, tax_rate, plan_status, trial_ends_at, sample_seeded, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'trial', ?, 0, ?, ?)`
+      ).run(uid, shopName, 'NPR', 13, trialEndsAt, now, now);
+    });
+
+    const { token, maxAgeSec } = createSession(uid);
+    setSessionCookie(res, token, maxAgeSec);
+    res.status(201).json({ user: buildAuthUser({ id: uid, username, display_name: username }) });
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const username = normalizeUsername(req.body?.username);
+    const password = String(req.body?.password ?? '');
+    const row = db
+      .prepare('SELECT id, username, display_name, password_hash FROM users WHERE username = ?')
+      .get(username) as unknown as UserRow | undefined;
+
+    if (!row || !verifyPassword(password, row.password_hash)) {
+      throw new HttpError(401, 'Invalid username or password.');
+    }
+
+    const { token, maxAgeSec } = createSession(row.id);
+    setSessionCookie(res, token, maxAgeSec);
+    res.json({ user: buildAuthUser(row) });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const token = getSessionToken(req);
+    if (token) destroySession(token);
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: Request, res: Response) => {
+    res.json({ user: authUser(req) });
+  });
+
+  // ---------- Public storefront (no login; shop identified by ?shop=<username>) ----------
+  app.get('/api/store/catalog', (req: Request, res: Response) => {
+    res.json(getStoreCatalog(req.query.shop));
+  });
+  app.post('/api/store/orders', (req: Request, res: Response) => {
+    res.status(201).json(createStoreOrder(req.body?.shop ?? req.query.shop, req.body?.order ?? req.body));
+  });
+  app.post('/api/store/coupons/validate', (req: Request, res: Response) => {
+    res.json(validateCouponPublic(req.body?.shop ?? req.query.shop, req.body ?? {}));
+  });
+  app.get('/api/store/track', (req: Request, res: Response) => {
+    res.json(trackStoreOrder(req.query.shop, req.query.orderNo, req.query.phone));
+  });
+
+  // ---------- SaaS operator: manual subscription activation (Phase 5c) ----------
+  // Protected by the LEDGERSHEET_ADMIN_TOKEN env var (operator only, never
+  // exposed to shops). Disabled entirely when the env var is unset.
+  app.post('/api/admin/subscriptions/:shopOwnerId/activate', (req: Request, res: Response) => {
+    const expected = process.env.LEDGERSHEET_ADMIN_TOKEN?.trim();
+    if (!expected) throw new HttpError(403, 'Admin activation is disabled (LEDGERSHEET_ADMIN_TOKEN not set).');
+    const provided = String(req.headers['x-admin-token'] ?? '');
+    if (provided !== expected) throw new HttpError(403, 'Invalid admin token.');
+    const days = Math.round(Number(req.body?.days ?? 30));
+    if (!Number.isFinite(days) || days < 1 || days > 366) throw new HttpError(400, 'Days must be between 1 and 366.');
+    const shopOwnerId = req.params.shopOwnerId;
+    const endsAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    const result = db.prepare("UPDATE shops SET plan_status = 'active', subscription_ends_at = ? WHERE owner_id = ?")
+      .run(endsAt, shopOwnerId);
+    if (Number(result.changes) === 0) throw new HttpError(404, 'Shop not found.');
+    res.json({ ok: true, shopOwnerId, planStatus: 'active', subscriptionEndsAt: endsAt });
+  });
+
+  // ---------- Everything below requires a signed-in session ----------
+  app.use('/api', requireAuth);
+
+  // Phase 5c: expired trial/subscription -> read-only (GETs still work).
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' || req.path === '/auth/logout') {
+      next();
+      return;
+    }
+    const user = getUserFromRequest(req);
+    if (user && isSubscriptionLocked(getSubscriptionState(user.uid))) {
+      res.status(403).json({
+        error: 'Your LedgerSheet trial/subscription has ended — this shop is read-only. Contact support to activate.',
+      });
+      return;
+    }
+    next();
+  });
+
+  // Shop profile
+  app.get('/api/profile', (req: Request, res: Response) => {
+    const user = authUser(req);
+    res.json(ensureShopProfile(user.uid, user.displayName));
+  });
+
+  app.put('/api/profile', (req: Request, res: Response) => {
+    const user = authUser(req);
+    const currentProfile = ensureShopProfile(user.uid, user.displayName);
+    const body = req.body ?? {};
+    if (user.role === 'cashier') throw new HttpError(403, 'Cashiers cannot change shop settings.');
+    // Phase 5 (Q21): managers may edit day-to-day settings, but VAT/PAN/tax
+    // settings are owner-only. Block only actual changes to those fields.
+    if (user.role === 'manager') {
+      const panChanged = body.pan !== undefined && String(body.pan).replace(/[\s-]/g, '') !== currentProfile.pan;
+      const taxChanged =
+        (body.taxRate !== undefined && Number(body.taxRate) !== currentProfile.taxRate) ||
+        panChanged ||
+        (body.vatRegistered !== undefined && Boolean(body.vatRegistered) !== currentProfile.vatRegistered) ||
+        (body.vatReturnFrequency !== undefined && body.vatReturnFrequency !== currentProfile.vatReturnFrequency) ||
+        (body.priceIncludesVat !== undefined && Boolean(body.priceIncludesVat) !== currentProfile.priceIncludesVat);
+      if (taxChanged) throw new HttpError(403, 'VAT/PAN tax settings can only be changed by the shop owner.');
+    }
+    updateShopSettings(user.uid, {
+      shopName: body.shopName,
+      currency: (body.currency ?? 'NPR') as CurrencyCode,
+      taxRate: body.taxRate,
+      pan: body.pan,
+      vatRegistered: body.vatRegistered,
+      address: body.address,
+      vatReturnFrequency: body.vatReturnFrequency,
+      priceIncludesVat: body.priceIncludesVat,
+      invoicePrefix: body.invoicePrefix,
+      storeEnabled: body.storeEnabled,
+      storeSlug: body.storeSlug,
+      frontpage: body.frontpage,
+      phone: body.phone,
+      webPriceTier: body.webPriceTier,
+    });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/profile/frontpage/publish', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(publishFrontpage(authUser(req).uid));
+  });
+
+  // Full workbook load
+  app.get('/api/workbook', (req: Request, res: Response) => {
+    res.json(fetchAllWorkbookData(authUser(req).uid));
+  });
+
+  // Bill designer template
+  app.get('/api/bill-template', (req: Request, res: Response) => {
+    const user = authUser(req);
+    const profile = ensureShopProfile(user.uid, user.displayName);
+    res.json(fetchBillTemplate(user.uid, profile.shopName));
+  });
+
+  app.put('/api/bill-template', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(saveBillTemplate(authUser(req).uid, req.body));
+  });
+
+  // Products
+  app.post('/api/products', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createProduct(authUser(req).uid, req.body));
+  });
+  app.patch('/api/products/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    updateProduct(authUser(req).uid, req.params.id, req.body ?? {});
+    res.json({ ok: true });
+  });
+  app.delete('/api/products/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteProduct(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Sales
+  app.post('/api/sales', (req: Request, res: Response) => {
+    const user = authUser(req);
+    const input = req.body?.input ?? req.body;
+    // Phase 5b (Q20/Q30): cashiers may discount up to 5% per line themselves;
+    // anything above needs a fresh manager PIN approval token.
+    if (user.role === 'cashier') {
+      const gross = Number(input?.qty ?? 0) * Number(input?.unitPrice ?? 0);
+      const discountPct = gross > 0 ? (Number(input?.discount ?? 0) / gross) * 100 : 0;
+      if (discountPct > 5) {
+        const token = String(req.body?.approvalToken ?? '');
+        if (!token || !consumeApproval(user.uid, token)) {
+          throw new HttpError(403, 'Discount above 5% needs manager PIN approval.');
+        }
+      }
+    }
+    res.status(201).json(createSale(user.uid, input));
+  });
+  app.patch('/api/sales/:id/status', (req: Request, res: Response) => {
+    updateSaleStatus(authUser(req).uid, req.params.id, req.body?.status, req.body?.paymentMethod);
+    res.json({ ok: true });
+  });
+  app.delete('/api/sales/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteSale(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Store coupons (admin side; public validation is above the auth wall)
+  app.get('/api/store/coupons', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(listCoupons(authUser(req).uid));
+  });
+  app.post('/api/store/coupons', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createCoupon(authUser(req).uid, req.body ?? {}));
+  });
+  app.delete('/api/store/coupons/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteCoupon(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Online store orders (admin side; public creation is above the auth wall)
+  app.get('/api/orders', (req: Request, res: Response) => {
+    res.json(listStoreOrders(authUser(req).uid));
+  });
+  app.patch('/api/orders/:id/status', (req: Request, res: Response) => {
+    const user = authUser(req);
+    // Cashier may mark deliveries; confirming/cancelling creates/voids sales -> manager+.
+    if (user.role === 'cashier' && req.body?.status !== 'delivered') {
+      throw new HttpError(403, 'Cashiers can only mark orders as delivered.');
+    }
+    res.json(updateStoreOrderStatus(user.uid, req.params.id, req.body?.status));
+  });
+
+  // Purchases
+  app.post('/api/purchases', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    const input = req.body?.input ?? req.body;
+    res.status(201).json(createPurchase(authUser(req).uid, input));
+  });
+  app.patch('/api/purchases/:id/status', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    updatePurchaseStatus(authUser(req).uid, req.params.id, req.body?.status, req.body?.paymentStatus, {
+      batchNo: req.body?.batchNo, expiryDate: req.body?.expiryDate,
+    });
+    res.json({ ok: true });
+  });
+  app.delete('/api/purchases/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deletePurchase(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Expenses
+  app.post('/api/expenses', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createExpense(authUser(req).uid, req.body));
+  });
+  app.patch('/api/expenses/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    updateExpense(authUser(req).uid, req.params.id, req.body ?? {});
+    res.json({ ok: true });
+  });
+  app.delete('/api/expenses/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteExpense(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Customers
+  app.post('/api/customers', (req: Request, res: Response) => {
+    res.status(201).json(createCustomer(authUser(req).uid, req.body));
+  });
+  app.patch('/api/customers/:id', (req: Request, res: Response) => {
+    updateCustomer(authUser(req).uid, req.params.id, req.body ?? {});
+    res.json({ ok: true });
+  });
+  app.delete('/api/customers/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteCustomer(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Suppliers
+  app.post('/api/suppliers', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createSupplier(authUser(req).uid, req.body));
+  });
+  app.patch('/api/suppliers/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    updateSupplier(authUser(req).uid, req.params.id, req.body ?? {});
+    res.json({ ok: true });
+  });
+  app.delete('/api/suppliers/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteSupplier(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Formula scratchpad cells
+  app.put('/api/scratch-cells/:cellKey', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    saveScratchCell(authUser(req).uid, req.params.cellKey, body.row, body.col, body.raw ?? '');
+    res.json({ ok: true });
+  });
+
+  // Batch Excel import
+  app.post('/api/import/products', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(batchImportProducts(authUser(req).uid, req.body?.rows));
+  });
+  app.post('/api/import/sales', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(batchImportSales(authUser(req).uid, req.body?.rows));
+  });
+  app.post('/api/import/expenses', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(batchImportExpenses(authUser(req).uid, req.body?.rows));
+  });
+
+  // One-time sample data seed
+  app.post('/api/seed-sample', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    seedSampleRetailData(authUser(req).uid);
+    res.json({ ok: true });
+  });
+
+  // ---------- Staff & roles (Phase 5) ----------
+  app.get('/api/staff', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(listStaff(authUser(req).uid));
+  });
+  app.post('/api/staff', requireRole('owner'), (req: Request, res: Response) => {
+    const user = authUser(req);
+    const body = req.body ?? {};
+    const username = normalizeUsername(body.username);
+    const password = String(body.password ?? '');
+    const usernameError = validateUsername(username);
+    if (usernameError) throw new HttpError(400, usernameError);
+    if (password.length < MIN_PASSWORD_LEN || password.length > MAX_PASSWORD_LEN) {
+      throw new HttpError(400, `Password must be between ${MIN_PASSWORD_LEN} and ${MAX_PASSWORD_LEN} characters.`);
+    }
+    const pin = body.pin === undefined || body.pin === '' ? undefined : String(body.pin);
+    if (pin !== undefined && !/^\d{4}$/.test(pin)) throw new HttpError(400, 'PIN must be exactly 4 digits.');
+    res.status(201).json(createStaff(user.uid, {
+      username,
+      password,
+      displayName: String(body.displayName ?? username).trim() || username,
+      role: String(body.role ?? 'cashier'),
+      pin,
+    }));
+  });
+  app.patch('/api/staff/:id', requireRole('owner'), (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const pin = body.pin === undefined ? undefined : String(body.pin);
+    if (pin !== undefined && pin !== '' && !/^\d{4}$/.test(pin)) throw new HttpError(400, 'PIN must be exactly 4 digits.');
+    res.json(updateStaffRole(authUser(req).uid, req.params.id, String(body.role ?? ''), pin === '' ? '' : pin));
+  });
+  app.delete('/api/staff/:id', requireRole('owner'), (req: Request, res: Response) => {
+    deleteStaff(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+  app.post('/api/me/pin', (req: Request, res: Response) => {
+    setOwnPin(authUser(req), String(req.body?.pin ?? ''));
+    res.json({ ok: true });
+  });
+  // POS (Phase 5b) asks a manager to enter their PIN for approvals
+  // (discount > cashier limit, returns). Returns a 2-minute approval token.
+  app.post('/api/pos/manager-approve', (req: Request, res: Response) => {
+    const user = authUser(req);
+    const token = verifyManagerPin(user.uid, String(req.body?.pin ?? ''));
+    if (!token) throw new HttpError(403, 'Incorrect manager PIN.');
+    res.json({ ok: true, approvalToken: token, expiresInSec: 120 });
+  });
+
+  // ---------- POS cash shifts (Phase 5b) ----------
+  app.get('/api/pos/shift/current', (req: Request, res: Response) => {
+    res.json(getCurrentShift(authUser(req).uid));
+  });
+  app.post('/api/pos/shift/open', (req: Request, res: Response) => {
+    const user = authUser(req);
+    res.status(201).json(openShift(user.uid, user.displayName, req.body?.openingCash));
+  });
+  app.post('/api/pos/shift/close', (req: Request, res: Response) => {
+    res.json(closeShift(authUser(req).uid, req.body?.countedCash));
+  });
+
+  // ---------- Inventory batches & alerts (Phase 5d) ----------
+  app.get('/api/inventory/batches', (req: Request, res: Response) => {
+    res.json(listBatches(authUser(req).uid, queryStr(req.query.productId)));
+  });
+  app.post('/api/inventory/batches', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createBatch(authUser(req).uid, req.body ?? {}));
+  });
+  app.delete('/api/inventory/batches/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteBatch(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+  app.get('/api/inventory/alerts', (req: Request, res: Response) => {
+    res.json(getInventoryAlerts(authUser(req).uid));
+  });
+
+  // ---------- Estimates (Phase 5g) ----------
+  app.get('/api/estimates', (req: Request, res: Response) => {
+    res.json(listEstimates(authUser(req).uid));
+  });
+  app.post('/api/estimates', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createEstimate(authUser(req).uid, req.body ?? {}));
+  });
+  app.patch('/api/estimates/:id/status', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(updateEstimateStatus(authUser(req).uid, req.params.id, req.body?.status));
+  });
+  app.post('/api/estimates/:id/convert', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(convertEstimate(authUser(req).uid, req.params.id, req.body ?? {}));
+  });
+  app.delete('/api/estimates/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteEstimate(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Money accounts & party payments (Phase 5g) ----------
+  app.get('/api/money/accounts', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(listMoneyAccounts(authUser(req).uid));
+  });
+  app.post('/api/money/accounts', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createMoneyAccount(authUser(req).uid, req.body ?? {}));
+  });
+  app.get('/api/money/payments', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(listMoneyMovements(authUser(req).uid));
+  });
+  app.post('/api/money/payments', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(recordMoneyPayment(authUser(req).uid, req.body ?? {}));
+  });
+  app.post('/api/money/transfer', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(transferBetweenMoneyAccounts(authUser(req).uid, req.body ?? {}));
+  });
+
+  // ---------- Accounting (Phase 2 double-entry engine & reports) ----------
+  // Phase 5: cashiers never see accounting.
+  app.use('/api/accounting', requireRole('owner', 'manager'));
+
+  app.get('/api/accounting/summary', (req: Request, res: Response) => {
+    res.json(
+      getAccountingSummary(authUser(req).uid, {
+        from: queryDate(req.query.from, 'from'),
+        to: queryDate(req.query.to, 'to'),
+        asOf: queryDate(req.query.asOf, 'asOf'),
+      })
+    );
+  });
+
+  app.get('/api/accounting/accounts', (req: Request, res: Response) => {
+    res.json(listAccountBalances(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.get('/api/accounting/journal', (req: Request, res: Response) => {
+    res.json(
+      getJournalReport(authUser(req).uid, {
+        from: queryDate(req.query.from, 'from'),
+        to: queryDate(req.query.to, 'to'),
+        accountId: queryStr(req.query.accountId),
+        sourceType: queryStr(req.query.sourceType),
+        limit: Number(req.query.limit) || undefined,
+      })
+    );
+  });
+
+  app.get('/api/accounting/journal/:id', (req: Request, res: Response) => {
+    res.json(getJournalEntry(authUser(req).uid, req.params.id));
+  });
+
+  app.post('/api/accounting/journal', (req: Request, res: Response) => {
+    const result = createManualJournalEntry(authUser(req).uid, req.body ?? {});
+    res.status(201).json(getJournalEntry(authUser(req).uid, result.id));
+  });
+
+  app.get('/api/accounting/ledger/:accountId', (req: Request, res: Response) => {
+    res.json(
+      getLedgerReport(authUser(req).uid, req.params.accountId, {
+        from: queryDate(req.query.from, 'from'),
+        to: queryDate(req.query.to, 'to'),
+      })
+    );
+  });
+
+  app.get('/api/accounting/trial-balance', (req: Request, res: Response) => {
+    res.json(getTrialBalanceReport(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.get('/api/accounting/profit-loss', (req: Request, res: Response) => {
+    res.json(
+      getProfitLossReport(authUser(req).uid, {
+        from: queryDate(req.query.from, 'from'),
+        to: queryDate(req.query.to, 'to'),
+      })
+    );
+  });
+
+  app.get('/api/accounting/balance-sheet', (req: Request, res: Response) => {
+    res.json(getBalanceSheetReport(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.get('/api/accounting/cash-book', (req: Request, res: Response) => {
+    res.json(
+      getCashBookReport(authUser(req).uid, queryStr(req.query.accountId), {
+        from: queryDate(req.query.from, 'from'),
+        to: queryDate(req.query.to, 'to'),
+      })
+    );
+  });
+
+  app.get('/api/accounting/aging', (req: Request, res: Response) => {
+    const partyType = queryStr(req.query.partyType) === 'supplier' ? 'supplier' : 'customer';
+    res.json(getAgingReport(authUser(req).uid, partyType, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.get('/api/accounting/item-profit', (req: Request, res: Response) => {
+    res.json(getItemProfitReport(authUser(req).uid, {
+      from: queryDate(req.query.from, 'from'),
+      to: queryDate(req.query.to, 'to'),
+    }));
+  });
+
+  app.get('/api/accounting/stock-valuation', (req: Request, res: Response) => {
+    res.json(getStockValuationReport(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.post('/api/accounting/receipts', (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const saleId = String(body.saleId ?? '').trim();
+    if (!saleId) throw new HttpError(400, 'A sale invoice is required for a receipt.');
+    res.status(201).json(recordSaleReceipt(authUser(req).uid, saleId, body));
+  });
+
+  app.post('/api/accounting/supplier-payments', (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const purchaseId = String(body.purchaseId ?? '').trim();
+    if (!purchaseId) throw new HttpError(400, 'A purchase order is required for a supplier payment.');
+    res.status(201).json(recordSupplierPayment(authUser(req).uid, purchaseId, body));
+  });
+
+  // ---------- Phase 3: VAT, credit/debit notes, TDS ----------
+
+  app.get('/api/accounting/sales-register', (req: Request, res: Response) => {
+    res.json(getSalesRegisterReport(authUser(req).uid, {
+      from: queryDate(req.query.from, 'from'),
+      to: queryDate(req.query.to, 'to'),
+    }));
+  });
+
+  app.get('/api/accounting/purchase-register', (req: Request, res: Response) => {
+    res.json(getPurchaseRegisterReport(authUser(req).uid, {
+      from: queryDate(req.query.from, 'from'),
+      to: queryDate(req.query.to, 'to'),
+    }));
+  });
+
+  app.get('/api/accounting/vat-return', (req: Request, res: Response) => {
+    const from = queryDate(req.query.from, 'from');
+    const to = queryDate(req.query.to, 'to');
+    if (!from || !to) throw new HttpError(400, 'VAT return requires valid from and to dates.');
+    if (from > to) throw new HttpError(400, 'VAT return from date cannot be after to date.');
+    res.json(getVatReturnReport(authUser(req).uid, {
+      from,
+      to,
+      periodType: queryStr(req.query.periodType) === 'quarterly' ? 'quarterly' : 'monthly',
+    }));
+  });
+
+  app.post('/api/accounting/credit-notes', (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const saleId = String(body.saleId ?? '').trim();
+    if (!saleId) throw new HttpError(400, 'A sale invoice is required for a credit note.');
+    res.status(201).json(createCreditNote(authUser(req).uid, {
+      saleId,
+      qty: Number(body.qty) || 0,
+      date: body.date,
+      reason: body.reason,
+      refundMode: body.refundMode,
+    }));
+  });
+
+  app.post('/api/accounting/debit-notes', (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const purchaseId = String(body.purchaseId ?? '').trim();
+    if (!purchaseId) throw new HttpError(400, 'A purchase order is required for a debit note.');
+    res.status(201).json(createDebitNote(authUser(req).uid, {
+      purchaseId,
+      qty: Number(body.qty) || 0,
+      date: body.date,
+      reason: body.reason,
+      refundMode: body.refundMode,
+    }));
+  });
+
+  app.get('/api/accounting/tds-register', (req: Request, res: Response) => {
+    res.json(getTdsRegisterReport(authUser(req).uid, {
+      from: queryDate(req.query.from, 'from'),
+      to: queryDate(req.query.to, 'to'),
+    }));
+  });
+
+  app.get('/api/accounting/tds-sections', (req: Request, res: Response) => {
+    res.json(getTdsSections(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.put('/api/accounting/tds-sections/:id', (req: Request, res: Response) => {
+    res.json(updateTdsSection(authUser(req).uid, req.params.id, req.body ?? {}));
+  });
+
+  app.post('/api/accounting/tax-payments', (req: Request, res: Response) => {
+    res.status(201).json(recordTaxPayment(authUser(req).uid, req.body ?? {}));
+  });
+
+  // Unknown API routes
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // ---------- Production static hosting (after `vite build`) ----------
+  const distDir = path.join(ROOT_DIR, 'dist');
+  const indexHtml = path.join(distDir, 'index.html');
+  if (fs.existsSync(indexHtml)) {
+    app.use(express.static(distDir));
+    app.get(/^(?!\/api(?:\/|$)).*/, (_req: Request, res: Response) => {
+      res.sendFile(indexHtml);
+    });
+  }
+
+  // Final 404
+  app.use((_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Not found.' });
+  });
+
+  // Central error handler
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Invalid JSON body.' });
+      return;
+    }
+    if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request body is too large.' });
+      return;
+    }
+    console.error('[api] Unhandled error:', err);
+    res.status(500).json({ error: 'Internal server error.' });
+  });
+
+  return app;
+}
