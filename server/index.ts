@@ -3,7 +3,7 @@ import { createApp } from './app.ts';
 import { db, DB_PATH, runDailyBackup } from './db.ts';
 
 const port = Number(process.env.API_PORT) || 8787;
-const host = process.env.HOST?.trim() || '127.0.0.1';
+const host = process.env.HOST?.trim() || '0.0.0.0';
 
 const app = createApp();
 

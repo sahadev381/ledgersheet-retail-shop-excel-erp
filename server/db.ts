@@ -14,11 +14,16 @@ export const ROOT_DIR = path.resolve(here, '..');
  * SQLite database file. Defaults to <project>/data/ledgersheet.db.
  * Override with the LEDGERSHEET_DB env var (e.g. ":memory:" or an absolute path).
  */
-const configuredDb = process.env.LEDGERSHEET_DB?.trim();
+const configuredDb = process.env.LEDGERSHEET_DB?.trim() || (process.env.DATA_DIR ? `${process.env.DATA_DIR}/ledgersheet.db` : undefined);
 export const DB_PATH = configuredDb || path.join(ROOT_DIR, 'data', 'ledgersheet.db');
 
 if (DB_PATH !== ':memory:') {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+}
+// Persistent-volume friendly: backups live next to the DB inside DATA_DIR when set.
+if (process.env.DATA_DIR) {
+  const backupsDir = path.join(process.env.DATA_DIR, 'backups');
+  fs.mkdirSync(backupsDir, { recursive: true });
 }
 
 export const db = new DatabaseSync(DB_PATH);
@@ -33,7 +38,9 @@ db.exec('PRAGMA foreign_keys = ON;');
  */
 export function runDailyBackup(): string | null {
   if (DB_PATH === ':memory:') return null;
-  const backupDir = path.join(path.dirname(DB_PATH), 'backups');
+  const backupDir = process.env.DATA_DIR
+    ? path.join(process.env.DATA_DIR, 'backups')
+    : path.join(path.dirname(DB_PATH), 'backups');
   fs.mkdirSync(backupDir, { recursive: true });
   const today = new Date().toISOString().slice(0, 10);
   const dest = path.join(backupDir, `ledgersheet-${today}.db`);
