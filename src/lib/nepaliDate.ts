@@ -24,6 +24,71 @@ export const BS_MONTHS = [
   'Chaitra',
 ] as const;
 
+export const BS_MONTHS_NE = [
+  'वैशाख', 'जेठ', 'असार', 'साउन', 'भदौ', 'असोज',
+  'कार्तिक', 'मंसिर', 'पुस', 'माघ', 'फागुन', 'चैत',
+] as const;
+
+export const AD_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+
+export const AD_WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+export const BS_WEEKDAYS_SHORT_NE = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिहि', 'शुक्र', 'शनि'] as const;
+
+export const BS_YEAR_MIN = 2070;
+export const BS_YEAR_MAX = 2090;
+
+const BS_MONTH_DAYS: Record<number, number[]> = {
+  2070: [31,31,31,32,31,31,29,30,30,29,30,30],
+  2071: [31,31,32,31,31,31,30,29,30,29,30,30],
+  2072: [31,32,31,32,31,30,30,29,30,29,30,30],
+  2073: [31,32,31,32,31,30,30,30,29,29,30,31],
+  2074: [31,31,31,32,31,31,30,29,30,29,30,30],
+  2075: [31,31,32,31,31,31,30,29,30,29,30,30],
+  2076: [31,32,31,32,31,30,30,30,29,29,30,30],
+  2077: [31,32,31,32,31,30,30,30,29,30,29,31],
+  2078: [31,31,31,32,31,31,30,29,30,29,30,30],
+  2079: [31,31,32,31,31,31,30,29,30,29,30,30],
+  2080: [31,32,31,32,31,30,30,30,29,29,30,30],
+  2081: [31,32,31,32,31,30,30,30,29,30,29,31],
+  2082: [31,31,32,31,31,31,30,29,30,29,30,30],
+  2083: [31,31,32,31,31,31,30,29,30,29,30,30],
+  2084: [31,32,31,32,31,30,30,30,29,29,30,31],
+  2085: [31,31,31,32,31,31,30,29,30,29,30,30],
+  2086: [31,31,32,31,31,31,30,29,30,29,30,30],
+  2087: [31,32,31,32,31,30,30,30,29,29,30,30],
+  2088: [31,32,31,32,31,30,30,30,29,30,29,31],
+  2089: [31,31,31,32,31,31,30,29,30,29,30,30],
+  2090: [31,31,32,31,31,31,30,29,30,29,30,30],
+};
+
+export function getBsMonthDays(by: number, bm: number): number {
+  const row = BS_MONTH_DAYS[by];
+  if (!row || bm < 1 || bm > 12) return 30;
+  return row[bm - 1];
+}
+
+export function getAdMonthDays(year: number, month1To12: number): number {
+  return new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
+}
+
+export function getDayOfWeekFromIso(adIso: string): number {
+  const m = adIso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return 0;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+}
+
+export function formatBsCompactNe(adIso: string): string {
+  const bs = adToBs(adIso);
+  if (!bs) return adIso;
+  const month = Number(bs.slice(5, 7));
+  const day = Number(bs.slice(8, 10));
+  const year = Number(bs.slice(0, 4));
+  return `${BS_MONTHS_NE[month - 1]} ${String(day).padStart(2, '0')}, ${year} BS`;
+}
+
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function pad2(n: number): string {
