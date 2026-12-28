@@ -80,6 +80,7 @@ import { FormulaSheet } from './components/FormulaSheet';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { SettingsModal } from './components/SettingsModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 function RetailErpApp() {
   const [authReady, setAuthReady] = useState(false);
@@ -693,6 +694,8 @@ function RetailErpApp() {
           onClose={() => setShowImport(false)}
         />
       )}
+
+      <OfflineIndicator />
 
       {showSearch && (
         <GlobalSearchModal
