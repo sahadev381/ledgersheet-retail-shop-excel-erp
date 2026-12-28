@@ -79,6 +79,7 @@ import { BillDesignerSheet } from './components/BillDesignerSheet';
 import { FormulaSheet } from './components/FormulaSheet';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { SettingsModal } from './components/SettingsModal';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
 
 function RetailErpApp() {
   const [authReady, setAuthReady] = useState(false);
@@ -99,6 +100,7 @@ function RetailErpApp() {
   const [activeCell, setActiveCell] = useState<ActiveCellInfo | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
   const [showNewSale, setShowNewSale] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -108,6 +110,22 @@ function RetailErpApp() {
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
     }, 2800);
+  }, []);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowSearch((v) => !v);
+      } else if (e.key === '/' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        setShowSearch(true);
+      } else if (e.key === 'Escape') {
+        setShowSearch(false);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
   }, []);
 
   useEffect(() => {
@@ -673,6 +691,19 @@ function RetailErpApp() {
             notify(`Imported ${added.length} expense rows.`);
           }}
           onClose={() => setShowImport(false)}
+        />
+      )}
+
+      {showSearch && (
+        <GlobalSearchModal
+          activeRole={user?.role ?? 'owner'}
+          products={products}
+          sales={sales}
+          purchases={purchases}
+          customers={customers}
+          suppliers={suppliers}
+          onSelectSheet={(s) => { setActiveSheet(s); setShowSearch(false); }}
+          onClose={() => setShowSearch(false)}
         />
       )}
 
