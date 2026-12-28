@@ -30,6 +30,7 @@ import {
 import { closeShift, getCurrentShift, openShift } from './posRepo.ts';
 import { createBatch, deleteBatch, getInventoryAlerts, listBatches } from './inventoryRepo.ts';
 import { convertEstimate, createEstimate, deleteEstimate, listEstimates, updateEstimateStatus } from './estimatesRepo.ts';
+import { createChallan, deleteChallan, listChallans, updateChallanStatus } from './challansRepo.ts';
 import { createMoneyAccount, listMoneyAccounts, listMoneyMovements, recordMoneyPayment, transferBetweenMoneyAccounts } from './moneyRepo.ts';
 import { db, nowIso, ROOT_DIR, withTx } from './db.ts';
 import {
@@ -562,6 +563,21 @@ export function createApp(): express.Express {
   });
   app.delete('/api/estimates/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
     deleteEstimate(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Delivery challans (Phase 6) ----------
+  app.get('/api/challans', (req: Request, res: Response) => {
+    res.json(listChallans(authUser(req).uid));
+  });
+  app.post('/api/challans', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createChallan(authUser(req).uid, req.body ?? {}));
+  });
+  app.patch('/api/challans/:id/status', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(updateChallanStatus(authUser(req).uid, req.params.id, req.body?.status));
+  });
+  app.delete('/api/challans/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteChallan(authUser(req).uid, req.params.id);
     res.json({ ok: true });
   });
 

@@ -609,6 +609,45 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_estimate_items_est ON estimate_items(owner_id, estimate_id);
 
+  CREATE TABLE IF NOT EXISTS delivery_challans (
+    id              TEXT NOT NULL,
+    owner_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    challan_no      TEXT NOT NULL DEFAULT '',
+    date_ad         TEXT NOT NULL DEFAULT '',
+    date_bs         TEXT NOT NULL DEFAULT '',
+    customer_id     TEXT NOT NULL DEFAULT '',
+    customer_name   TEXT NOT NULL DEFAULT '',
+    delivery_address TEXT NOT NULL DEFAULT '',
+    discount        REAL NOT NULL DEFAULT 0,
+    tax_amount      REAL NOT NULL DEFAULT 0,
+    total_amount    REAL NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'Draft',
+    invoiced_no     TEXT NOT NULL DEFAULT '',
+    notes           TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (owner_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_delivery_challans_date ON delivery_challans(owner_id, date_ad);
+  CREATE INDEX IF NOT EXISTS idx_delivery_challans_status ON delivery_challans(owner_id, status);
+
+  CREATE TABLE IF NOT EXISTS delivery_challan_items (
+    id            TEXT NOT NULL,
+    owner_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    challan_id    TEXT NOT NULL,
+    product_id    TEXT NOT NULL DEFAULT '',
+    sku           TEXT NOT NULL DEFAULT '',
+    product_name  TEXT NOT NULL DEFAULT '',
+    qty           REAL NOT NULL DEFAULT 0,
+    unit          TEXT NOT NULL DEFAULT '',
+    unit_price    REAL NOT NULL DEFAULT 0,
+    unit_cost     REAL NOT NULL DEFAULT 0,
+    discount      REAL NOT NULL DEFAULT 0,
+    line_total    REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (owner_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_delivery_challan_items_challan ON delivery_challan_items(owner_id, challan_id);
+
   CREATE TABLE IF NOT EXISTS money_accounts (
     id              TEXT NOT NULL,
     owner_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -773,6 +812,9 @@ db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase5c
   new Date().toISOString()
 );
 db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase5d_batches', ?)").run(
+  new Date().toISOString()
+);
+db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase6_challans', ?)").run(
   new Date().toISOString()
 );
 
