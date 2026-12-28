@@ -66,7 +66,6 @@ const SHEET_GROUPS: { label: string; items: SheetTabDef[] }[] = [
       { id: 'accounts', label: 'Cash & Banks', icon: Landmark },
       { id: 'expenses', label: 'Expenses', icon: Wallet },
       { id: 'formulas', label: 'Formula Sheet', icon: Calculator },
-      { id: 'saas-admin', label: 'SaaS Admin', icon: Shield },
     ],
   },
 ];
