@@ -716,6 +716,20 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_recurring_next ON recurring_invoices(owner_id, next_run_date);
 
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id            TEXT NOT NULL,
+    owner_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action        TEXT NOT NULL DEFAULT '',
+    entity_type   TEXT NOT NULL DEFAULT '',
+    ref_no        TEXT NOT NULL DEFAULT '',
+    summary       TEXT NOT NULL DEFAULT '',
+    actor_role    TEXT NOT NULL DEFAULT '',
+    amount        REAL NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (owner_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_audit_log_date ON audit_log(owner_id, created_at);
+
   CREATE TABLE IF NOT EXISTS money_accounts (
     id              TEXT NOT NULL,
     owner_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

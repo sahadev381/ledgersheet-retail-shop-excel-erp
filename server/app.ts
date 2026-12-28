@@ -34,6 +34,7 @@ import { createChallan, deleteChallan, listChallans, updateChallanStatus } from 
 import { createCheque, deleteCheque, listCheques, updateChequeStatus } from './chequesRepo.ts';
 import { createDeposit, deleteDeposit, listDeposits } from './depositsRepo.ts';
 import { createRecurring, deleteRecurring, listRecurring, updateRecurring } from './recurringRepo.ts';
+import { listAuditLog, recordAudit } from './auditRepo.ts';
 import { createMoneyAccount, listMoneyAccounts, listMoneyMovements, recordMoneyPayment, transferBetweenMoneyAccounts } from './moneyRepo.ts';
 import { db, nowIso, ROOT_DIR, withTx } from './db.ts';
 import {
@@ -629,6 +630,11 @@ export function createApp(): express.Express {
   app.delete('/api/recurring/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
     deleteRecurring(authUser(req).uid, req.params.id);
     res.json({ ok: true });
+  });
+
+  // ---------- Audit log ----------
+  app.get('/api/audit-log', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(listAuditLog(authUser(req).uid));
   });
 
   // ---------- Money accounts & party payments (Phase 5g) ----------
