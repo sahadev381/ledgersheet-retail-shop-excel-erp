@@ -45,7 +45,11 @@ export type SheetId =
   | 'accounts'
   | 'frontpage'
   | 'bill-designer'
-  | 'formulas';
+  | 'formulas'
+  | 'challans'
+  | 'cheques'
+  | 'deposits'
+  | 'recurring';
 
 export const CURRENCIES: { code: CurrencyCode; symbol: string; label: string }[] = [
   { code: 'NPR', symbol: 'NRS ', label: 'Nepali Rupee (NRS)' },
@@ -409,6 +413,40 @@ export interface Purchase {
   dueAmount?: number;
   /** Value of debit notes (purchase returns) issued against this purchase. */
   debitedAmount?: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type ChallanStatus = 'Draft' | 'Delivered' | 'Invoiced' | 'Cancelled';
+export const CHALLAN_STATUSES: ChallanStatus[] = ['Draft', 'Delivered', 'Invoiced', 'Cancelled'];
+
+export interface ChallanItem {
+  productId: string;
+  sku: string;
+  productName: string;
+  qty: number;
+  unit: string;
+  unitPrice: number;
+  unitCost: number;
+  discount: number;
+}
+
+export interface DeliveryChallan {
+  id: string;
+  ownerId: string;
+  challanNo: string;
+  date: string;
+  dateBs?: string;
+  customerId: string;
+  customerName: string;
+  deliveryAddress: string;
+  items: ChallanItem[];
+  discount: number;
+  taxAmount: number;
+  totalAmount: number;
+  status: ChallanStatus;
+  invoicedNo: string;
+  notes: string;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
