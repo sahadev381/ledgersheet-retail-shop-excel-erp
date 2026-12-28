@@ -75,6 +75,7 @@ export type SheetId =
   | 'frontpage'
   | 'bill-designer'
   | 'formulas'
+  | 'saas-admin'
   | 'challans'
   | 'cheques'
   | 'deposits'

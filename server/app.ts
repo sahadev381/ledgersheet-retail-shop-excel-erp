@@ -238,6 +238,24 @@ export function createApp(): express.Express {
   // ---------- SaaS operator: manual subscription activation (Phase 5c) ----------
   // Protected by the LEDGERSHEET_ADMIN_TOKEN env var (operator only, never
   // exposed to shops). Disabled entirely when the env var is unset.
+  app.get('/api/admin/shops', (req: Request, res: Response) => {
+    const expected = process.env.LEDGERSHEET_ADMIN_TOKEN?.trim();
+    if (!expected) throw new HttpError(403, 'Admin is disabled (LEDGERSHEET_ADMIN_TOKEN not set).');
+    const provided = String(req.headers['x-admin-token'] ?? '');
+    if (provided !== expected) throw new HttpError(403, 'Invalid admin token.');
+    const rows = db.prepare(
+      "SELECT owner_id, shop_name, plan_status, trial_ends_at, subscription_ends_at, created_at FROM shops ORDER BY created_at DESC"
+    ).all() as unknown as { owner_id: string; shop_name: string; plan_status: string; trial_ends_at: string; subscription_ends_at: string; created_at: string }[];
+    res.json(rows.map((r) => ({
+      shopOwnerId: r.owner_id,
+      shopName: r.shop_name,
+      planStatus: r.plan_status,
+      trialEndsAt: r.trial_ends_at,
+      subscriptionEndsAt: r.subscription_ends_at,
+      createdAt: r.created_at,
+    })));
+  });
+
   app.post('/api/admin/subscriptions/:shopOwnerId/activate', (req: Request, res: Response) => {
     const expected = process.env.LEDGERSHEET_ADMIN_TOKEN?.trim();
     if (!expected) throw new HttpError(403, 'Admin activation is disabled (LEDGERSHEET_ADMIN_TOKEN not set).');

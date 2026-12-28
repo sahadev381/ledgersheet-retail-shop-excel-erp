@@ -83,6 +83,7 @@ import { BillDesignerSheet } from './components/BillDesignerSheet';
 import { FormulaSheet } from './components/FormulaSheet';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { SettingsModal } from './components/SettingsModal';
+import { SaasAdminPanel } from './components/SaasAdminPanel';
 import { AuditLogModal } from './components/AuditLogModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -621,6 +622,8 @@ function RetailErpApp() {
             await loadWorkbook(true);
           }}
         />
+      ) : activeSheet === 'saas-admin' ? (
+        <SaasAdminPanel />
       ) : activeSheet === 'payments' ? (
         <PaymentsSheet
           currency={currency}
