@@ -31,6 +31,9 @@ import { closeShift, getCurrentShift, openShift } from './posRepo.ts';
 import { createBatch, deleteBatch, getInventoryAlerts, listBatches } from './inventoryRepo.ts';
 import { convertEstimate, createEstimate, deleteEstimate, listEstimates, updateEstimateStatus } from './estimatesRepo.ts';
 import { createChallan, deleteChallan, listChallans, updateChallanStatus } from './challansRepo.ts';
+import { createCheque, deleteCheque, listCheques, updateChequeStatus } from './chequesRepo.ts';
+import { createDeposit, deleteDeposit, listDeposits } from './depositsRepo.ts';
+import { createRecurring, deleteRecurring, listRecurring, updateRecurring } from './recurringRepo.ts';
 import { createMoneyAccount, listMoneyAccounts, listMoneyMovements, recordMoneyPayment, transferBetweenMoneyAccounts } from './moneyRepo.ts';
 import { db, nowIso, ROOT_DIR, withTx } from './db.ts';
 import {
@@ -318,6 +321,9 @@ export function createApp(): express.Express {
   app.get('/api/workbook', (req: Request, res: Response) => {
     const data = fetchAllWorkbookData(authUser(req).uid) as unknown as Record<string, unknown>;
     data.challans = listChallans(authUser(req).uid);
+    data.cheques = listCheques(authUser(req).uid);
+    data.deposits = listDeposits(authUser(req).uid);
+    data.recurring = listRecurring(authUser(req).uid);
     res.json(data);
   });
 
@@ -580,6 +586,48 @@ export function createApp(): express.Express {
   });
   app.delete('/api/challans/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
     deleteChallan(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Cheques (PDC) ----------
+  app.get('/api/cheques', (req: Request, res: Response) => {
+    res.json(listCheques(authUser(req).uid));
+  });
+  app.post('/api/cheques', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createCheque(authUser(req).uid, req.body ?? {}));
+  });
+  app.patch('/api/cheques/:id/status', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(updateChequeStatus(authUser(req).uid, req.params.id, req.body?.status, req.body?.clearedDate));
+  });
+  app.delete('/api/cheques/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteCheque(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Deposits / Advances ----------
+  app.get('/api/deposits', (req: Request, res: Response) => {
+    res.json(listDeposits(authUser(req).uid));
+  });
+  app.post('/api/deposits', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createDeposit(authUser(req).uid, req.body ?? {}));
+  });
+  app.delete('/api/deposits/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteDeposit(authUser(req).uid, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Recurring invoices ----------
+  app.get('/api/recurring', (req: Request, res: Response) => {
+    res.json(listRecurring(authUser(req).uid));
+  });
+  app.post('/api/recurring', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.status(201).json(createRecurring(authUser(req).uid, req.body ?? {}));
+  });
+  app.patch('/api/recurring/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(updateRecurring(authUser(req).uid, req.params.id, req.body ?? {}));
+  });
+  app.delete('/api/recurring/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    deleteRecurring(authUser(req).uid, req.params.id);
     res.json({ ok: true });
   });
 

@@ -648,6 +648,74 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_delivery_challan_items_challan ON delivery_challan_items(owner_id, challan_id);
 
+  CREATE TABLE IF NOT EXISTS cheques (
+    id            TEXT NOT NULL,
+    owner_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    cheque_no     TEXT NOT NULL DEFAULT '',
+    direction     TEXT NOT NULL DEFAULT 'Received',
+    bank_name     TEXT NOT NULL DEFAULT '',
+    issue_date    TEXT NOT NULL DEFAULT '',
+    cheque_date   TEXT NOT NULL DEFAULT '',
+    party_type    TEXT NOT NULL DEFAULT 'Other',
+    party_id      TEXT NOT NULL DEFAULT '',
+    party_name    TEXT NOT NULL DEFAULT '',
+    amount        REAL NOT NULL DEFAULT 0,
+    status        TEXT NOT NULL DEFAULT 'Pending',
+    account_id    TEXT NOT NULL DEFAULT '',
+    account_name  TEXT NOT NULL DEFAULT '',
+    ref_no        TEXT NOT NULL DEFAULT '',
+    cleared_date  TEXT NOT NULL DEFAULT '',
+    notes         TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (owner_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_cheques_date ON cheques(owner_id, cheque_date);
+  CREATE INDEX IF NOT EXISTS idx_cheques_status ON cheques(owner_id, status);
+
+  CREATE TABLE IF NOT EXISTS deposits (
+    id            TEXT NOT NULL,
+    owner_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    party_type    TEXT NOT NULL DEFAULT 'Other',
+    party_id      TEXT NOT NULL DEFAULT '',
+    party_name    TEXT NOT NULL DEFAULT '',
+    amount        REAL NOT NULL DEFAULT 0,
+    date_ad       TEXT NOT NULL DEFAULT '',
+    date_bs       TEXT NOT NULL DEFAULT '',
+    kind          TEXT NOT NULL DEFAULT 'Advance',
+    notes         TEXT NOT NULL DEFAULT '',
+    account_id    TEXT NOT NULL DEFAULT '',
+    account_name  TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'Active',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (owner_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_deposits_date ON deposits(owner_id, date_ad);
+
+  CREATE TABLE IF NOT EXISTS recurring_invoices (
+    id            TEXT NOT NULL,
+    owner_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    template_name TEXT NOT NULL DEFAULT '',
+    customer_id   TEXT NOT NULL DEFAULT '',
+    customer_name TEXT NOT NULL DEFAULT '',
+    items_json    TEXT NOT NULL DEFAULT '[]',
+    discount      REAL NOT NULL DEFAULT 0,
+    tax_rate      REAL NOT NULL DEFAULT 0,
+    tax_amount    REAL NOT NULL DEFAULT 0,
+    total_amount  REAL NOT NULL DEFAULT 0,
+    day_mode      TEXT NOT NULL DEFAULT 'number',
+    day_of_month  INTEGER NOT NULL DEFAULT 1,
+    next_run_date TEXT NOT NULL DEFAULT '',
+    last_run_date TEXT NOT NULL DEFAULT '',
+    active        INTEGER NOT NULL DEFAULT 1,
+    notes         TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (owner_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_recurring_next ON recurring_invoices(owner_id, next_run_date);
+
   CREATE TABLE IF NOT EXISTS money_accounts (
     id              TEXT NOT NULL,
     owner_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

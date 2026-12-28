@@ -49,7 +49,8 @@ export type SheetId =
   | 'challans'
   | 'cheques'
   | 'deposits'
-  | 'recurring';
+  | 'recurring'
+  | 'ird-register';
 
 export const CURRENCIES: { code: CurrencyCode; symbol: string; label: string }[] = [
   { code: 'NPR', symbol: 'NRS ', label: 'Nepali Rupee (NRS)' },
@@ -418,6 +419,40 @@ export interface Purchase {
 }
 
 export type ChallanStatus = 'Draft' | 'Delivered' | 'Invoiced' | 'Cancelled';
+
+export type RecurringDayMode = 'number' | 'last_day';
+export const RECURRING_DAY_MODES: RecurringDayMode[] = ['number', 'last_day'];
+
+export interface RecurringItem {
+  productId: string;
+  sku: string;
+  productName: string;
+  qty: number;
+  unitPrice: number;
+  unitCost: number;
+  discount: number;
+}
+
+export interface RecurringInvoice {
+  id: string;
+  ownerId: string;
+  templateName: string;
+  customerId: string;
+  customerName: string;
+  items: RecurringItem[];
+  discount: number;
+  taxRate: number;
+  taxAmount: number;
+  totalAmount: number;
+  dayMode: RecurringDayMode;
+  dayOfMonth: number;
+  nextRunDate: string;
+  lastRunDate: string;
+  active: boolean;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
 export const CHALLAN_STATUSES: ChallanStatus[] = ['Draft', 'Delivered', 'Invoiced', 'Cancelled'];
 
 export interface ChallanItem {
@@ -446,6 +481,53 @@ export interface DeliveryChallan {
   totalAmount: number;
   status: ChallanStatus;
   invoicedNo: string;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface Deposit {
+  id: string;
+  ownerId: string;
+  partyType: string;
+  partyId: string;
+  partyName: string;
+  amount: number;
+  date: string;
+  dateBs?: string;
+  kind: string;
+  notes: string;
+  accountId: string;
+  accountName: string;
+  status: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type ChequeDirection = 'Received' | 'Issued';
+export type ChequeStatus = 'Pending' | 'Deposited' | 'Cleared' | 'Bounced' | 'Void';
+export const CHEQUE_DIRECTIONS: ChequeDirection[] = ['Received', 'Issued'];
+export const CHEQUE_STATUSES: ChequeStatus[] = ['Pending', 'Deposited', 'Cleared', 'Bounced', 'Void'];
+
+export type PartyType = 'Customer' | 'Supplier' | 'Other';
+
+export interface Cheque {
+  id: string;
+  ownerId: string;
+  chequeNo: string;
+  direction: ChequeDirection;
+  bankName: string;
+  issueDate: string;
+  chequeDate: string;
+  partyType: PartyType;
+  partyId: string;
+  partyName: string;
+  amount: number;
+  status: ChequeStatus;
+  accountId: string;
+  accountName: string;
+  refNo: string;
+  clearedDate: string;
   notes: string;
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -585,6 +667,9 @@ export interface WorkbookData {
   suppliers: Supplier[];
   scratchCells: ScratchCell[];
   challans?: DeliveryChallan[];
+  cheques?: Cheque[];
+  deposits?: Deposit[];
+  recurring?: RecurringInvoice[];
 }
 
 export interface ErpMetrics {
