@@ -13,10 +13,16 @@ import type {
   TrialBalanceReport,
 } from '../types/accounting';
 import type {
+  Account,
+  AccountType,
   BillTemplate,
+  Cheque,
+  ChequeDirection,
+  ChequeStatus,
   CurrencyCode,
   AuditLog,
   Customer,
+  CustomerDeposit,
   CustomerInput,
   DeliveryChallan,
   Expense,
@@ -35,6 +41,8 @@ import type {
   Purchase,
   PurchaseInput,
   PurchaseStatus,
+  RecurringInvoice,
+  RecurringItem,
   Sale,
   SaleInput,
   SaleStatus,
@@ -566,4 +574,162 @@ export function createDebitNote(input: { purchaseId: string; qty: number; date?:
 
 export function recordTaxPayment(input: { kind: 'vat' | 'tds'; date?: string; amount: number; mode?: string; reference?: string }): Promise<any> {
   return apiRequest('/accounting/tax-payments', { method: 'POST', body: input });
+}
+
+// ---- Karobar parity modules: cheques, deposits, recurring, accounts ----
+
+export interface ChequeInput {
+  chequeNo: string;
+  direction: ChequeDirection;
+  bankName: string;
+  issueDate: string;
+  chequeDate: string;
+  partyType?: string;
+  partyId?: string;
+  partyName: string;
+  amount: number;
+  status?: ChequeStatus;
+  accountId?: string;
+  accountName?: string;
+  refNo?: string;
+  notes?: string;
+}
+
+export function fetchCheques(): Promise<Cheque[]> {
+  return apiRequest<Cheque[]>('/cheques');
+}
+
+export function createCheque(input: ChequeInput): Promise<Cheque> {
+  return apiRequest<Cheque>('/cheques', { method: 'POST', body: input });
+}
+
+export function updateChequeStatus(
+  chequeId: string,
+  status: ChequeStatus,
+  opts?: { clearedDate?: string; notes?: string }
+): Promise<Cheque> {
+  return apiRequest<Cheque>(`/cheques/${encodeURIComponent(chequeId)}/status`, {
+    method: 'PATCH',
+    body: { status, clearedDate: opts?.clearedDate, notes: opts?.notes },
+  });
+}
+
+export function deleteCheque(chequeId: string): Promise<void> {
+  return apiRequest<void>(`/cheques/${encodeURIComponent(chequeId)}`, { method: 'DELETE' });
+}
+
+export interface CustomerDepositInput {
+  refNo?: string;
+  date?: string;
+  customerId?: string;
+  customerName?: string;
+  kind?: string;
+  amount?: number;
+  paymentMethod?: string;
+  accountId?: string;
+  accountName?: string;
+  notes?: string;
+}
+
+export function fetchDeposits(): Promise<CustomerDeposit[]> {
+  return apiRequest<CustomerDeposit[]>('/deposits');
+}
+
+export function createCustomerDeposit(input: CustomerDepositInput): Promise<CustomerDeposit> {
+  return apiRequest<CustomerDeposit>('/deposits', { method: 'POST', body: input });
+}
+
+export function applyCustomerDeposit(
+  depositId: string,
+  amount: number,
+  notes?: string
+): Promise<CustomerDeposit> {
+  return apiRequest<CustomerDeposit>(`/deposits/${encodeURIComponent(depositId)}/apply`, {
+    method: 'POST',
+    body: { amount, notes },
+  });
+}
+
+export function refundCustomerDeposit(depositId: string, notes?: string): Promise<CustomerDeposit> {
+  return apiRequest<CustomerDeposit>(`/deposits/${encodeURIComponent(depositId)}/refund`, {
+    method: 'POST',
+    body: { notes },
+  });
+}
+
+export function deleteCustomerDeposit(depositId: string): Promise<void> {
+  return apiRequest<void>(`/deposits/${encodeURIComponent(depositId)}`, { method: 'DELETE' });
+}
+
+export interface RecurringInvoiceInput {
+  templateName: string;
+  customerId?: string;
+  customerName?: string;
+  items: RecurringItem[];
+  discount?: number;
+  taxRate?: number;
+  taxAmount?: number;
+  totalAmount?: number;
+  dayMode?: 'number' | 'last_day';
+  dayOfMonth?: number;
+  nextRunDate?: string;
+  lastRunDate?: string;
+  active?: boolean;
+  notes?: string;
+}
+
+export function fetchRecurringInvoices(): Promise<RecurringInvoice[]> {
+  return apiRequest<RecurringInvoice[]>('/recurring');
+}
+
+export function createRecurringInvoice(input: RecurringInvoiceInput): Promise<RecurringInvoice> {
+  return apiRequest<RecurringInvoice>('/recurring', { method: 'POST', body: input });
+}
+
+export function updateRecurringInvoice(
+  recurringId: string,
+  patch: Partial<RecurringInvoiceInput>
+): Promise<RecurringInvoice> {
+  return apiRequest<RecurringInvoice>(`/recurring/${encodeURIComponent(recurringId)}`, {
+    method: 'PATCH',
+    body: patch,
+  });
+}
+
+export function deleteRecurringInvoice(recurringId: string): Promise<void> {
+  return apiRequest<void>(`/recurring/${encodeURIComponent(recurringId)}`, { method: 'DELETE' });
+}
+
+export type AccountInput = {
+  name: string;
+  type: AccountType;
+  accountNo?: string;
+  balance?: number;
+  notes?: string;
+};
+
+function mapMoneyAccountToAccount(acc: MoneyAccount): Account {
+  const type: AccountType = acc.kind === 'cash' ? 'Cash' : acc.kind === 'bank' ? 'Bank' : 'Digital Wallet';
+  return {
+    id: acc.id,
+    ownerId: '',
+    name: acc.name,
+    type,
+    accountNo: '',
+    balance: acc.balance,
+    notes: '',
+  };
+}
+
+export function fetchAccounts(): Promise<Account[]> {
+  return fetchMoneyAccounts().then((rows) => rows.map(mapMoneyAccountToAccount));
+}
+
+export function createAccount(input: AccountInput): Promise<Account> {
+  const kind: MoneyAccountKind = input.type === 'Cash' ? 'cash' : input.type === 'Bank' ? 'bank' : 'wallet';
+  return createMoneyAccount({ name: input.name, kind, openingBalance: input.balance }).then(mapMoneyAccountToAccount);
+}
+
+export function transferBetweenAccounts(from: Account, to: Account, amount: number): Promise<void> {
+  return transferMoneyAccounts({ fromAccountId: from.id, toAccountId: to.id, amount }).then(() => undefined);
 }

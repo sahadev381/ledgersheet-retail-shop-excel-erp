@@ -22,7 +22,18 @@ import {
   deleteSupplier,
   ensureShopProfile,
   publishFrontpage,
+  applyCustomerDeposit,
+  createCheque,
+  createCustomerDeposit,
+  createRecurringInvoice,
+  deleteCheque,
+  deleteCustomerDeposit,
+  deleteRecurringInvoice,
+  fetchAccounts,
   fetchAllWorkbookData,
+  refundCustomerDeposit,
+  updateChequeStatus,
+  updateRecurringInvoice,
   fetchAuditLog,
   fetchBillTemplate,
   saveBillTemplate,
@@ -38,10 +49,13 @@ import {
 } from './lib/erpService';
 import { exportFullWorkbook } from './lib/excelIO';
 import {
+  Account,
   AuditLog,
   BillTemplate,
+  Cheque,
   CurrencyCode,
   Customer,
+  CustomerDeposit,
   DeliveryChallan,
   Expense,
   PaymentMethod,
@@ -49,6 +63,7 @@ import {
   Product,
   Purchase,
   PurchaseStatus,
+  RecurringInvoice,
   Sale,
   SaleStatus,
   ScratchCell,
@@ -57,6 +72,7 @@ import {
   Supplier,
   computeMetrics,
   createDefaultBillTemplate,
+  todayIso,
 } from './types/erp';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
@@ -84,6 +100,12 @@ import { FormulaSheet } from './components/FormulaSheet';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SaasAdminPanel } from './components/SaasAdminPanel';
+import { ChequesSheet } from './components/ChequesSheet';
+import { DepositsSheet } from './components/DepositsSheet';
+import { RecurringSheet } from './components/RecurringSheet';
+import { IrdRegisterSheet } from './components/IrdRegisterSheet';
+import { StaffRolesSheet } from './components/StaffRolesSheet';
+import type { OpsAlertItem } from './components/OpsAlertsBell';
 import { AuditLogModal } from './components/AuditLogModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -96,6 +118,11 @@ function RetailErpApp() {
   const [profile, setProfile] = useState<ShopProfile | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [challans, setChallans] = useState<DeliveryChallan[]>([]);
+  const [cheques, setCheques] = useState<Cheque[]>([]);
+  const [deposits, setDeposits] = useState<CustomerDeposit[]>([]);
+  const [recurringTemplates, setRecurringTemplates] = useState<RecurringInvoice[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [sales, setSales] = useState<Sale[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -164,6 +191,13 @@ function RetailErpApp() {
       const [data, savedBill] = await Promise.all([fetchAllWorkbookData(), fetchBillTemplate()]);
       setProducts(data.products);
       setChallans(data.challans ?? []);
+      setCheques(data.cheques ?? []);
+      setDeposits(data.deposits ?? []);
+      setRecurringTemplates(data.recurring ?? []);
+      // Money accounts power Cheques/Deposits pickers (owner/manager only).
+      fetchAccounts()
+        .then(setAccounts)
+        .catch(() => setAccounts([]));
       setSales(data.sales);
       setPurchases(data.purchases);
       setExpenses(data.expenses);
@@ -185,6 +219,11 @@ function RetailErpApp() {
       setProfile(null);
       setProducts([]);
       setChallans([]);
+      setCheques([]);
+      setDeposits([]);
+      setRecurringTemplates([]);
+      setAccounts([]);
+      setIsSuperAdmin(false);
       setSales([]);
       setPurchases([]);
       setExpenses([]);
@@ -198,14 +237,29 @@ function RetailErpApp() {
     setActiveCell(null);
   }, [activeSheet]);
 
+  // SaaS super-admin visibility (Platform → SaaS Admin) for the operator account.
+  useEffect(() => {
+    if (!user) {
+      setIsSuperAdmin(false);
+      return;
+    }
+    let cancelled = false;
+    apiRequest<{ isSuperAdmin: boolean }>('/admin/me')
+      .then((r) => {
+        if (!cancelled) setIsSuperAdmin(Boolean(r.isSuperAdmin));
+      })
+      .catch(() => {
+        if (!cancelled) setIsSuperAdmin(user.username.toLowerCase() === 'nirsana3854@gmail.com');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
   // Phase 5: cashiers land on POS (their workbook sheets are POS/Sales/Orders).
   useEffect(() => {
-    if (
-      user?.role === 'cashier' &&
-      activeSheet !== 'pos' &&
-      activeSheet !== 'sales' &&
-      activeSheet !== 'orders'
-    ) {
+    const cashierSheets: SheetId[] = ['pos', 'sales', 'estimates', 'challans', 'online-orders', 'orders', 'customers', 'payments', 'deposits', 'daybook'];
+    if (user?.role === 'cashier' && !cashierSheets.includes(activeSheet)) {
       setActiveSheet('pos');
     }
   }, [user?.role, activeSheet]);
@@ -223,9 +277,37 @@ function RetailErpApp() {
       expenses: expenses.length,
       customers: customers.length,
       suppliers: suppliers.length,
+      challans: challans.length,
+      cheques: cheques.filter((c) => c.status === 'Pending').length,
+      deposits: deposits.filter((d) => d.status === 'Open' || d.status === 'Partially Applied').length,
+      recurring: recurringTemplates.filter((r) => r.active).length,
     }),
-    [products.length, sales.length, purchases.length, expenses.length, customers.length, suppliers.length]
+    [products.length, sales.length, purchases.length, expenses.length, customers.length, suppliers.length, challans.length, cheques, deposits, recurringTemplates]
   );
+
+  const lowStockProducts = useMemo(
+    () => products.filter((p) => p.stockQty > 0 && p.stockQty <= p.reorderLevel),
+    [products]
+  );
+  const outOfStockProducts = useMemo(() => products.filter((p) => p.stockQty <= 0), [products]);
+
+  const opsAlerts = useMemo<OpsAlertItem[]>(() => {
+    const alerts: OpsAlertItem[] = [];
+    const today = todayIso();
+    for (const p of outOfStockProducts.slice(0, 5)) {
+      alerts.push({ id: `stock-out-${p.id}`, sheet: 'inventory', title: `${p.sku} out of stock`, detail: p.name, tone: 'red', icon: 'stock' });
+    }
+    for (const p of lowStockProducts.slice(0, 5)) {
+      alerts.push({ id: `stock-low-${p.id}`, sheet: 'inventory', title: `${p.sku} low stock (${p.stockQty})`, detail: p.name, tone: 'amber', icon: 'stock' });
+    }
+    for (const c of cheques.filter((x) => x.status === 'Pending' && x.chequeDate && x.chequeDate < today).slice(0, 5)) {
+      alerts.push({ id: `cheque-${c.id}`, sheet: 'cheques', title: `Cheque ${c.chequeNo} due`, detail: `${c.partyName} · ${c.chequeDate}`, tone: 'amber', icon: 'cheque' });
+    }
+    for (const r of recurringTemplates.filter((x) => x.active && x.nextRunDate && x.nextRunDate <= today).slice(0, 5)) {
+      alerts.push({ id: `recurring-${r.id}`, sheet: 'recurring', title: `${r.templateName} due`, detail: `${r.customerName} · ${r.nextRunDate}`, tone: 'blue', icon: 'recurring' });
+    }
+    return alerts;
+  }, [outOfStockProducts, lowStockProducts, cheques, recurringTemplates]);
 
   if (!authReady) {
     return (
@@ -382,6 +464,7 @@ function RetailErpApp() {
     <WorkbookShell
       shopName={shopName}
       userLabel={user.username}
+      userEmail={user.username}
       role={user.role}
       activeSheet={activeSheet}
       onSelectSheet={setActiveSheet}
@@ -389,9 +472,15 @@ function RetailErpApp() {
       onExportWorkbook={handleExportWorkbook}
       onOpenSettings={() => setShowSettings(true)}
       onQuickSale={() => setShowNewSale(true)}
+      onQuickPaymentIn={() => setActiveSheet('payments')}
+      onOpenSearch={() => setShowSearch(true)}
       onSignOut={handleSignOut}
       activeCell={activeCell}
       sheetCounts={sheetCounts}
+      lowStockCount={lowStockProducts.length + outOfStockProducts.length}
+      outOfStockCount={outOfStockProducts.length}
+      isSuperAdmin={isSuperAdmin}
+      opsAlerts={opsAlerts}
     >
       {profile &&
         (() => {
@@ -450,7 +539,7 @@ function RetailErpApp() {
         />
       ) : activeSheet === 'reports' ? (
         <ReportsSheet currency={currency} suppliers={suppliers} shopName={shopName} />
-      ) : activeSheet === 'accounting' ? (
+      ) : activeSheet === 'accounting' || activeSheet === 'journals' ? (
         <AccountingSheet
           currency={currency}
           shopName={shopName}
@@ -575,7 +664,7 @@ function RetailErpApp() {
           }}
           onActiveCellChange={setActiveCell}
         />
-      ) : activeSheet === 'orders' ? (
+      ) : activeSheet === 'orders' || activeSheet === 'online-orders' ? (
         <OrdersSheet
           shopUsername={profile?.storeSlug || user.username}
           shopName={shopName}
@@ -583,7 +672,7 @@ function RetailErpApp() {
           canCustomizePage={user.role !== 'cashier'}
           onChanged={() => void loadWorkbook(true)}
           onOpenSettings={() => setShowSettings(true)}
-          onOpenFrontpage={() => setActiveSheet('frontpage')}
+          onOpenFrontpage={() => setActiveSheet('storefront')}
         />
       ) : activeSheet === 'estimates' ? (
         <EstimatesSheet
@@ -622,8 +711,131 @@ function RetailErpApp() {
             await loadWorkbook(true);
           }}
         />
+      ) : activeSheet === 'cheques' ? (
+        <ChequesSheet
+          currency={currency}
+          dateMode="ad_bs"
+          cheques={cheques}
+          customers={customers}
+          suppliers={suppliers}
+          accounts={accounts}
+          onCreateCheque={async (input) => {
+            const created = await createCheque(input);
+            setCheques((prev) => [created, ...prev]);
+            notify(`Added cheque ${created.chequeNo}.`);
+          }}
+          onUpdateChequeStatus={async (cheque, status, opts) => {
+            const updated = await updateChequeStatus(cheque.id, status, {
+              clearedDate: opts?.clearedDate,
+              notes: opts?.notes,
+            });
+            setCheques((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+            notify(`Cheque ${updated.chequeNo} → ${updated.status}.`);
+          }}
+          onDeleteCheque={async (cheque) => {
+            await deleteCheque(cheque.id);
+            setCheques((prev) => prev.filter((c) => c.id !== cheque.id));
+            notify(`Deleted cheque ${cheque.chequeNo}.`);
+          }}
+        />
+      ) : activeSheet === 'deposits' ? (
+        <DepositsSheet
+          currency={currency}
+          dateMode="ad_bs"
+          deposits={deposits}
+          customers={customers}
+          accounts={accounts}
+          onCreateDeposit={async (input) => {
+            const created = await createCustomerDeposit(input);
+            setDeposits((prev) => [created, ...prev]);
+            notify(`Deposit ${created.refNo} recorded.`);
+          }}
+          onApplyDeposit={async (deposit, amount, _customer, notes) => {
+            const updated = await applyCustomerDeposit(deposit.id, amount, notes);
+            setDeposits((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+            notify(`Applied ${amount} from ${updated.refNo}.`);
+          }}
+          onRefundDeposit={async (deposit, _account, notes) => {
+            const updated = await refundCustomerDeposit(deposit.id, notes);
+            setDeposits((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+            notify(`Refunded deposit ${updated.refNo}.`);
+          }}
+          onDeleteDeposit={async (deposit) => {
+            await deleteCustomerDeposit(deposit.id);
+            setDeposits((prev) => prev.filter((d) => d.id !== deposit.id));
+            notify(`Deleted deposit ${deposit.refNo}.`);
+          }}
+        />
+      ) : activeSheet === 'recurring' ? (
+        <RecurringSheet
+          currency={currency}
+          defaultTaxRate={profile?.taxRate ?? 13}
+          dateMode="ad_bs"
+          templates={recurringTemplates}
+          products={products}
+          customers={customers}
+          onCreateTemplate={async (input) => {
+            const created = await createRecurringInvoice(input);
+            setRecurringTemplates((prev) => [created, ...prev]);
+            notify(`Recurring template “${created.templateName}” created.`);
+          }}
+          onToggleActive={async (tpl) => {
+            const updated = await updateRecurringInvoice(tpl.id, { active: !tpl.active });
+            setRecurringTemplates((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+          }}
+          onGenerateInvoice={async (tpl, nextRunDate) => {
+            const invoiceNo = `${profile?.invoicePrefix ?? 'INV'}-${Date.now().toString().slice(-6)}`;
+            const today = todayIso();
+            for (const item of tpl.items) {
+              await createSale({
+                invoiceNo,
+                date: today,
+                customerName: tpl.customerName,
+                productId: item.productId,
+                sku: item.sku,
+                productName: item.productName,
+                qty: item.qty,
+                unitPrice: item.unitPrice,
+                unitCost: item.unitCost,
+                discount: item.discount,
+                paymentMethod: 'Credit',
+                status: 'Pending',
+              });
+            }
+            const updated = await updateRecurringInvoice(tpl.id, { lastRunDate: today, nextRunDate });
+            setRecurringTemplates((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+            await loadWorkbook(true);
+            notify(`Generated invoice ${invoiceNo} from “${tpl.templateName}”.`);
+          }}
+          onDeleteTemplate={async (id) => {
+            await deleteRecurringInvoice(id);
+            setRecurringTemplates((prev) => prev.filter((x) => x.id !== id));
+            notify('Recurring template deleted.');
+          }}
+        />
+      ) : activeSheet === 'ird-register' ? (
+        <IrdRegisterSheet
+          shopName={shopName}
+          currency={currency}
+          sales={sales}
+          purchases={purchases}
+          onNotify={notify}
+        />
+      ) : activeSheet === 'staff' ? (
+        <StaffRolesSheet
+          currentUsername={user.username}
+          canManage={user.role === 'owner'}
+          onNotify={notify}
+        />
       ) : activeSheet === 'saas-admin' ? (
-        <SaasAdminPanel />
+        <SaasAdminPanel
+          currentUserUid={user.uid}
+          currentUserEmail={user.username}
+          onNotify={notify}
+          onOwnTenantChanged={() => {
+            void loadWorkbook(true);
+          }}
+        />
       ) : activeSheet === 'payments' ? (
         <PaymentsSheet
           currency={currency}
@@ -638,7 +850,7 @@ function RetailErpApp() {
           onChanged={() => void loadWorkbook(true)}
           notify={notify}
         />
-      ) : activeSheet === 'frontpage' ? (
+      ) : activeSheet === 'frontpage' || activeSheet === 'storefront' ? (
         <FrontpageBuilderSheet
           shopName={shopName}
           frontpage={profile?.frontpage ?? { bannerText: '', bannerEnabled: false, heroTitle: '', heroSubtitle: '', heroImageUrl: '', storyTitle: '', storyText: '', storyEnabled: false, footerText: '', showStockBadge: true, showOutOfStock: true, themePreset: 'minimal', accentColor: '#107c41', blocks: [] }}

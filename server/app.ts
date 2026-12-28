@@ -32,9 +32,23 @@ import { createBatch, deleteBatch, getInventoryAlerts, listBatches } from './inv
 import { convertEstimate, createEstimate, deleteEstimate, listEstimates, updateEstimateStatus } from './estimatesRepo.ts';
 import { createChallan, deleteChallan, listChallans, updateChallanStatus } from './challansRepo.ts';
 import { createCheque, deleteCheque, listCheques, updateChequeStatus } from './chequesRepo.ts';
-import { createDeposit, deleteDeposit, listDeposits } from './depositsRepo.ts';
+import { applyDeposit, createDeposit, deleteDeposit, listDeposits, refundDeposit } from './depositsRepo.ts';
 import { createRecurring, deleteRecurring, listRecurring, updateRecurring } from './recurringRepo.ts';
 import { listAuditLog, recordAudit } from './auditRepo.ts';
+import {
+  addSaasAdmin,
+  createSaasTenant,
+  deleteSaasPayment,
+  deleteSaasTenant,
+  isSuperAdminRequest,
+  listSaasAdmins,
+  listSaasPayments,
+  listSaasTenants,
+  recordSaasPayment,
+  removeSaasAdmin,
+  requireSaasAdmin,
+  updateSaasTenant,
+} from './saasRepo.ts';
 import { createMoneyAccount, listMoneyAccounts, listMoneyMovements, recordMoneyPayment, transferBetweenMoneyAccounts } from './moneyRepo.ts';
 import { db, nowIso, ROOT_DIR, withTx } from './db.ts';
 import {
@@ -269,6 +283,39 @@ export function createApp(): express.Express {
       .run(endsAt, shopOwnerId);
     if (Number(result.changes) === 0) throw new HttpError(404, 'Shop not found.');
     res.json({ ok: true, shopOwnerId, planStatus: 'active', subscriptionEndsAt: endsAt });
+  });
+
+  // SaaS super-admin console (Karobar parity): platform token OR super-admin session.
+  app.get('/api/admin/me', (req: Request, res: Response) => {
+    res.json({ isSuperAdmin: isSuperAdminRequest(req) });
+  });
+  app.get('/api/admin/saas', requireSaasAdmin, (_req: Request, res: Response) => {
+    res.json({ tenants: listSaasTenants(), payments: listSaasPayments(), admins: listSaasAdmins() });
+  });
+  app.post('/api/admin/saas/tenants', requireSaasAdmin, (req: Request, res: Response) => {
+    res.status(201).json(createSaasTenant(req.body ?? {}));
+  });
+  app.patch('/api/admin/saas/tenants/:id', requireSaasAdmin, (req: Request, res: Response) => {
+    res.json(updateSaasTenant(req.params.id, req.body ?? {}));
+  });
+  app.delete('/api/admin/saas/tenants/:id', requireSaasAdmin, (req: Request, res: Response) => {
+    deleteSaasTenant(req.params.id);
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/saas/payments', requireSaasAdmin, (req: Request, res: Response) => {
+    res.status(201).json(recordSaasPayment(req.body ?? {}));
+  });
+  app.delete('/api/admin/saas/payments/:id', requireSaasAdmin, (req: Request, res: Response) => {
+    deleteSaasPayment(req.params.id);
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/saas/admins', requireSaasAdmin, (req: Request, res: Response) => {
+    addSaasAdmin(String(req.body?.uid ?? ''), String(req.body?.email ?? ''), String(req.body?.addedBy ?? ''));
+    res.status(201).json({ ok: true });
+  });
+  app.delete('/api/admin/saas/admins/:id', requireSaasAdmin, (req: Request, res: Response) => {
+    removeSaasAdmin(req.params.id);
+    res.json({ ok: true });
   });
 
   // ---------- Everything below requires a signed-in session ----------
@@ -616,7 +663,7 @@ export function createApp(): express.Express {
     res.status(201).json(createCheque(authUser(req).uid, req.body ?? {}));
   });
   app.patch('/api/cheques/:id/status', requireRole('owner', 'manager'), (req: Request, res: Response) => {
-    res.json(updateChequeStatus(authUser(req).uid, req.params.id, req.body?.status, req.body?.clearedDate));
+    res.json(updateChequeStatus(authUser(req).uid, req.params.id, req.body?.status, req.body?.clearedDate, req.body?.notes));
   });
   app.delete('/api/cheques/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
     deleteCheque(authUser(req).uid, req.params.id);
@@ -629,6 +676,12 @@ export function createApp(): express.Express {
   });
   app.post('/api/deposits', requireRole('owner', 'manager'), (req: Request, res: Response) => {
     res.status(201).json(createDeposit(authUser(req).uid, req.body ?? {}));
+  });
+  app.post('/api/deposits/:id/apply', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(applyDeposit(authUser(req).uid, req.params.id, req.body?.amount, req.body?.notes));
+  });
+  app.post('/api/deposits/:id/refund', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(refundDeposit(authUser(req).uid, req.params.id, req.body?.notes));
   });
   app.delete('/api/deposits/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
     deleteDeposit(authUser(req).uid, req.params.id);

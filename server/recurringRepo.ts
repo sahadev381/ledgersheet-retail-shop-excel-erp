@@ -34,6 +34,7 @@ export interface RecurringInput {
   dayMode?: string;
   dayOfMonth?: number;
   nextRunDate?: string;
+  lastRunDate?: string;
   notes?: string;
   active?: boolean;
 }
@@ -108,15 +109,16 @@ export function updateRecurring(uid: string, id: string, patch: Partial<Recurrin
       day_mode: patch.dayMode !== undefined ? (patch.dayMode === 'last_day' ? 'last_day' : 'number') : row.day_mode,
       day_of_month: patch.dayOfMonth !== undefined ? Number(patch.dayOfMonth) : row.day_of_month,
       next_run_date: patch.nextRunDate !== undefined ? String(patch.nextRunDate) : row.next_run_date,
+      last_run_date: patch.lastRunDate !== undefined ? String(patch.lastRunDate) : row.last_run_date,
       active: patch.active !== undefined ? (patch.active ? 1 : 0) : row.active,
       notes: patch.notes !== undefined ? String(patch.notes).trim() : row.notes,
     };
     db.prepare(
       `UPDATE recurring_invoices SET template_name=?, customer_name=?, items_json=?, discount=?, tax_rate=?, tax_amount=?,
-       total_amount=?, day_mode=?, day_of_month=?, next_run_date=?, active=?, notes=?, updated_at=? WHERE owner_id=? AND id=?`
+       total_amount=?, day_mode=?, day_of_month=?, next_run_date=?, last_run_date=?, active=?, notes=?, updated_at=? WHERE owner_id=? AND id=?`
     ).run(
       next.template_name, next.customer_name, next.items_json, next.discount, next.tax_rate, next.tax_amount,
-      next.total_amount, next.day_mode, next.day_of_month, next.next_run_date, next.active, next.notes, nowIso(), uid, id
+      next.total_amount, next.day_mode, next.day_of_month, next.next_run_date, next.last_run_date, next.active, next.notes, nowIso(), uid, id
     );
     const updated = db.prepare('SELECT * FROM recurring_invoices WHERE owner_id = ? AND id = ?').get(uid, id) as unknown as RecurringRow;
     return rowToRecurring(updated);

@@ -900,6 +900,74 @@ db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase6_
   new Date().toISOString()
 );
 
+// ---- Karobar UI parity migrations: deposits fields + SaaS admin tables ----
+addColumnIfMissing('deposits', 'ref_no', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('deposits', 'applied_amount', 'REAL NOT NULL DEFAULT 0');
+addColumnIfMissing('deposits', 'payment_method', "TEXT NOT NULL DEFAULT 'Cash'");
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS saas_payments (
+    id             TEXT PRIMARY KEY,
+    tenant_id      TEXT NOT NULL,
+    shop_name      TEXT NOT NULL DEFAULT '',
+    ref_no         TEXT NOT NULL DEFAULT '',
+    date           TEXT NOT NULL DEFAULT '',
+    plan           TEXT NOT NULL DEFAULT 'Starter',
+    months         INTEGER NOT NULL DEFAULT 1,
+    amount         REAL NOT NULL DEFAULT 0,
+    payment_method TEXT NOT NULL DEFAULT 'Cash',
+    status         TEXT NOT NULL DEFAULT 'Paid',
+    notes          TEXT NOT NULL DEFAULT '',
+    recorded_by    TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_saas_payments_date ON saas_payments(date);
+
+  CREATE TABLE IF NOT EXISTS saas_admins (
+    id         TEXT PRIMARY KEY,
+    email      TEXT NOT NULL DEFAULT '',
+    added_by   TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS saas_tenant_overrides (
+    tenant_id             TEXT PRIMARY KEY,
+    plan                  TEXT NOT NULL DEFAULT '',
+    status                TEXT NOT NULL DEFAULT '',
+    monthly_fee           REAL,
+    expires_at            TEXT NOT NULL DEFAULT '',
+    feature_storefront    INTEGER,
+    feature_whatsapp      INTEGER,
+    feature_offline_pos   INTEGER,
+    feature_barcode_print INTEGER,
+    notes                 TEXT NOT NULL DEFAULT '',
+    updated_at            TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS tds_entries (
+    id          TEXT NOT NULL,
+    owner_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ref_no      TEXT NOT NULL DEFAULT '',
+    date        TEXT NOT NULL DEFAULT '',
+    period_bs   TEXT NOT NULL DEFAULT '',
+    payee_name  TEXT NOT NULL DEFAULT '',
+    payee_pan   TEXT NOT NULL DEFAULT '',
+    category    TEXT NOT NULL DEFAULT 'Other',
+    base_amount REAL NOT NULL DEFAULT 0,
+    tds_rate    REAL NOT NULL DEFAULT 0,
+    tds_amount  REAL NOT NULL DEFAULT 0,
+    notes       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (owner_id, id)
+  );
+`);
+
+db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase7_karobar_parity', ?)").run(
+  new Date().toISOString()
+);
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

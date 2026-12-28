@@ -105,7 +105,13 @@ export function createCheque(uid: string, input: ChequeInput): Cheque {
   });
 }
 
-export function updateChequeStatus(uid: string, chequeId: string, statusRaw: unknown, clearedDate?: string): Cheque {
+export function updateChequeStatus(
+  uid: string,
+  chequeId: string,
+  statusRaw: unknown,
+  clearedDate?: string,
+  notes?: string
+): Cheque {
   const status = String(statusRaw ?? '');
   if (!['Pending', 'Deposited', 'Cleared', 'Bounced', 'Void'].includes(status)) {
     throw new HttpError(400, 'Invalid cheque status.');
@@ -115,8 +121,9 @@ export function updateChequeStatus(uid: string, chequeId: string, statusRaw: unk
       | ChequeRow | undefined;
     if (!row) throw new HttpError(404, 'Cheque not found.');
     const cd = clearedDate && /^\d{4}-\d{2}-\d{2}$/.test(clearedDate) ? clearedDate : (status === 'Cleared' ? todayIso() : '');
-    db.prepare('UPDATE cheques SET status = ?, cleared_date = ?, updated_at = ? WHERE owner_id = ? AND id = ?')
-      .run(status, cd, nowIso(), uid, chequeId);
+    const nextNotes = notes !== undefined && String(notes).trim() ? clampStr(notes, 300) : row.notes;
+    db.prepare('UPDATE cheques SET status = ?, cleared_date = ?, notes = ?, updated_at = ? WHERE owner_id = ? AND id = ?')
+      .run(status, cd, nextNotes, nowIso(), uid, chequeId);
     const updated = db.prepare('SELECT * FROM cheques WHERE owner_id = ? AND id = ?').get(uid, chequeId) as unknown as ChequeRow;
     return rowToCheque(updated);
   });

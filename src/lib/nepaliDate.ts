@@ -1,4 +1,5 @@
 import NepaliDate from 'nepali-date-converter';
+import { amountInWordsNpr } from './numberToWords';
 
 /**
  * Bikram Sambat (BS) helpers used by both the API server (Node) and the frontend.
@@ -150,13 +151,62 @@ export function fiscalYearOf(isoAd: string): string {
   return `${start}/${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
-/** Human readable BS date, e.g. `7 Poush 2083`. Returns '' if invalid. */
-export function formatBsLong(isoBs: string): string {
-  const p = parseIso(isoBs);
-  if (!p) return '';
-  const [, month, day] = p;
-  if (month < 1 || month > 12) return '';
-  return `${day} ${BS_MONTHS[month - 1]} ${p[0]}`;
+/** Short BS date for an AD ISO date, e.g. `2083-09-07 BS`. Falls back to the AD input. */
+export function formatBsShort(adIso: string): string {
+  const bs = adToBs(adIso);
+  return bs ? `${bs} BS` : adIso;
+}
+
+/** Human readable BS date for an AD ISO date, e.g. `Poush 07, 2083 BS`. */
+export function formatBsLong(adIso: string): string {
+  const bs = adToBs(adIso);
+  if (!bs) return adIso;
+  const p = parseIso(bs, 32);
+  if (!p) return bs;
+  return `${BS_MONTHS[p[1] - 1]} ${String(p[2]).padStart(2, '0')}, ${p[0]} BS`;
+}
+
+/** Date label respecting the shop's AD/BS display mode. */
+export function formatDisplayDate(
+  adIso: string,
+  mode: 'ad_bs' | 'bs' | 'ad' = 'ad_bs'
+): string {
+  if (!adIso) return '';
+  if (mode === 'ad') return adIso;
+  const bs = formatBsShort(adIso);
+  if (mode === 'bs') return bs;
+  return `${adIso} (${bs.replace(' BS', '')} BS)`;
+}
+
+/** Nepali fiscal year label, e.g. `2083/84`. */
+export function getNepaliFiscalYear(adIso: string): string {
+  return fiscalYearOf(adIso);
+}
+
+/** AD date range (Shrawan 1 .. Ashad end) for a fiscal-year label like `2083/84`. */
+export function getFiscalYearAdRange(fyLabel: string): { start: string; end: string } | null {
+  const m = fyLabel.match(/^(\d{4})\/(\d{2})$/);
+  if (!m) return null;
+  const startBsYear = Number(m[1]);
+  const endBsYear = startBsYear + 1;
+  const start = bsToAd(`${startBsYear}-04-01`);
+  const endMonthDays = getBsMonthDays(endBsYear, 3);
+  const end = bsToAd(`${endBsYear}-03-${String(endMonthDays).padStart(2, '0')}`);
+  if (!start || !end) return null;
+  return { start, end };
+}
+
+/** Amount in words for cheques/invoices (Karobar-compatible alias). */
+export function amountInWordsNrs(amount: number): string {
+  return amountInWordsNpr(amount);
+}
+
+/** Add (or subtract) days from an AD ISO date. */
+export function addDaysIso(baseIso: string, days: number): string {
+  const p = parseIso(baseIso);
+  const d = p ? new Date(p[0], p[1] - 1, p[2]) : new Date();
+  d.setDate(d.getDate() + Math.trunc(days));
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 /** Convenience: BS month index (1..12) for an AD date; 0 if invalid. */

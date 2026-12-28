@@ -80,7 +80,11 @@ export type SheetId =
   | 'cheques'
   | 'deposits'
   | 'recurring'
-  | 'ird-register';
+  | 'ird-register'
+  | 'storefront'
+  | 'online-orders'
+  | 'journals'
+  | 'staff';
 
 export const CURRENCIES: { code: CurrencyCode; symbol: string; label: string }[] = [
   { code: 'NPR', symbol: 'NRS ', label: 'Nepali Rupee (NRS)' },
@@ -361,6 +365,8 @@ export interface Product {
   /** Price tiers (Phase 5g): wholesale price + printed MRP. Fall back to sellPrice. */
   wholesalePrice?: number;
   mrpPrice?: number;
+  /** Optional expiry date (ISO YYYY-MM-DD) for near-expiry badges. */
+  expiryDate?: string;
   /** Publish this product to the public web shop (default true). */
   showOnline?: boolean;
   /** Feature on the storefront Featured block. */
@@ -698,7 +704,7 @@ export interface WorkbookData {
   scratchCells: ScratchCell[];
   challans?: DeliveryChallan[];
   cheques?: Cheque[];
-  deposits?: Deposit[];
+  deposits?: CustomerDeposit[];
   recurring?: RecurringInvoice[];
 }
 
@@ -863,4 +869,329 @@ export function computeMetrics(
     payables,
     activeSalesCount: activeSales.length,
   };
+}
+
+// ---- Karobar UI parity: accounts, returns, payroll, TDS & helper types ----
+
+export type DateDisplayMode = 'ad_bs' | 'bs' | 'ad';
+export type PriceTier = 'retail' | 'wholesale' | 'mrp';
+export const PRICE_TIERS: { id: PriceTier; label: string }[] = [
+  { id: 'retail', label: 'Retail' },
+  { id: 'wholesale', label: 'Wholesale' },
+  { id: 'mrp', label: 'MRP' },
+];
+export const ESTIMATE_STATUSES: EstimateStatus[] = ['Open', 'Converted', 'Expired'];
+
+export type AccountType = 'Cash' | 'Bank' | 'Digital Wallet';
+export const ACCOUNT_TYPES: AccountType[] = ['Cash', 'Bank', 'Digital Wallet'];
+
+/** Cash / bank / wallet account (matches Karobar's Account model; backed by money_accounts). */
+export interface Account {
+  id: string;
+  ownerId: string;
+  name: string;
+  type: AccountType;
+  accountNo: string;
+  balance: number;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type ExpiryState = 'none' | 'expired' | 'near' | 'ok';
+export function getExpiryStatus(expiryDate?: string): { state: ExpiryState; daysLeft?: number } {
+  if (!expiryDate) return { state: 'none' };
+  const m = expiryDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return { state: 'none' };
+  const target = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysLeft = Math.round((target.getTime() - today.getTime()) / 86400000);
+  if (daysLeft < 0) return { state: 'expired', daysLeft };
+  if (daysLeft <= 30) return { state: 'near', daysLeft };
+  return { state: 'ok', daysLeft };
+}
+
+export function getProductPriceForTier(product: Product, tier: PriceTier): number {
+  if (tier === 'wholesale' && Number(product.wholesalePrice) > 0) return Number(product.wholesalePrice);
+  if (tier === 'mrp' && Number(product.mrpPrice) > 0) return Number(product.mrpPrice);
+  return Number(product.sellPrice) || 0;
+}
+
+export type RefundMethod = 'Cash' | 'Digital Wallet' | 'Bank Transfer' | 'Adjust Udhaaro';
+export const REFUND_METHODS: RefundMethod[] = ['Adjust Udhaaro', 'Cash', 'Digital Wallet', 'Bank Transfer'];
+
+export interface SalesReturnItem {
+  productId: string;
+  sku: string;
+  productName: string;
+  qty: number;
+  unitPrice: number;
+  unitCost: number;
+  refundSubtotal: number;
+}
+export interface SalesReturn {
+  id: string;
+  ownerId: string;
+  creditNoteNo: string;
+  invoiceNo: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  items: SalesReturnItem[];
+  subtotal: number;
+  taxAmount: number;
+  totalRefund: number;
+  refundMethod: RefundMethod;
+  accountName: string;
+  reason: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface ShiftClosing {
+  id: string;
+  ownerId: string;
+  shiftNo: string;
+  date: string;
+  dateBs: string;
+  cashierName: string;
+  openingFloat: number;
+  cashSales: number;
+  esewaSales: number;
+  khaltiSales: number;
+  bankSales: number;
+  cardSales: number;
+  creditSales: number;
+  totalSales: number;
+  invoiceCount: number;
+  cashPaymentsIn: number;
+  cashPaymentsOut: number;
+  cashExpenses: number;
+  cashRefunds: number;
+  expectedCash: number;
+  countedCash: number;
+  variance: number;
+  notes: string;
+  createdAt?: string | null;
+}
+
+export type PurchaseReturnRefundMethod = 'Adjust Payable' | 'Cash' | 'Digital Wallet' | 'Bank Transfer';
+export const PURCHASE_RETURN_REFUND_METHODS: PurchaseReturnRefundMethod[] = [
+  'Adjust Payable',
+  'Cash',
+  'Digital Wallet',
+  'Bank Transfer',
+];
+export interface PurchaseReturnItem {
+  productId: string;
+  sku: string;
+  productName: string;
+  qty: number;
+  unitCost: number;
+  refundSubtotal: number;
+}
+export interface PurchaseReturn {
+  id: string;
+  ownerId: string;
+  debitNoteNo: string;
+  poNo: string;
+  date: string;
+  supplierId: string;
+  supplierName: string;
+  items: PurchaseReturnItem[];
+  subtotal: number;
+  taxAmount: number;
+  totalRefund: number;
+  refundMethod: PurchaseReturnRefundMethod;
+  accountName: string;
+  reason: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type DepositKind = 'Advance' | 'Security';
+export type DepositStatus = 'Open' | 'Partially Applied' | 'Applied' | 'Refunded';
+export const DEPOSIT_KINDS: DepositKind[] = ['Advance', 'Security'];
+export const DEPOSIT_STATUSES: DepositStatus[] = ['Open', 'Partially Applied', 'Applied', 'Refunded'];
+export interface CustomerDeposit {
+  id: string;
+  ownerId: string;
+  refNo: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  kind: DepositKind;
+  amount: number;
+  appliedAmount: number;
+  paymentMethod: ExpensePaymentMethod;
+  accountId: string;
+  accountName: string;
+  status: DepositStatus;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type StockAdjustmentDirection = 'in' | 'out';
+export type StockAdjustmentReason =
+  | 'Damaged'
+  | 'Lost'
+  | 'Expired'
+  | 'Count Correction'
+  | 'Internal Use'
+  | 'Found';
+export const STOCK_ADJUSTMENT_REASONS: StockAdjustmentReason[] = [
+  'Damaged',
+  'Lost',
+  'Expired',
+  'Count Correction',
+  'Internal Use',
+  'Found',
+];
+export interface StockAdjustment {
+  id: string;
+  ownerId: string;
+  refNo: string;
+  date: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  direction: StockAdjustmentDirection;
+  reason: StockAdjustmentReason;
+  qty: number;
+  unit: string;
+  prevStock: number;
+  newStock: number;
+  notes: string;
+  createdAt?: string | null;
+}
+
+export type JournalAccountType = 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense';
+export const JOURNAL_ACCOUNT_TYPES: JournalAccountType[] = [
+  'Asset',
+  'Liability',
+  'Equity',
+  'Income',
+  'Expense',
+];
+export interface JournalLine {
+  accountName: string;
+  accountType: JournalAccountType;
+  debit: number;
+  credit: number;
+  partyName: string;
+}
+export interface JournalEntry {
+  id: string;
+  ownerId: string;
+  voucherNo: string;
+  date: string;
+  narration: string;
+  lines: JournalLine[];
+  totalDebit: number;
+  totalCredit: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type StaffAdvanceStatus = 'Pending' | 'Recovered';
+export const STAFF_ADVANCE_STATUSES: StaffAdvanceStatus[] = ['Pending', 'Recovered'];
+export interface StaffAdvance {
+  id: string;
+  ownerId: string;
+  refNo: string;
+  date: string;
+  staffId: string;
+  staffName: string;
+  amount: number;
+  paymentMethod: ExpensePaymentMethod;
+  accountName: string;
+  status: StaffAdvanceStatus;
+  recoveredInRunId: string;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type PayrollStatus = 'Draft' | 'Paid';
+export const PAYROLL_STATUSES: PayrollStatus[] = ['Draft', 'Paid'];
+export type PayrollPaymentMethod = 'Cash' | 'Bank Transfer' | 'Digital Wallet';
+export const PAYROLL_PAYMENT_METHODS: PayrollPaymentMethod[] = ['Bank Transfer', 'Cash', 'Digital Wallet'];
+export interface PayrollItem {
+  staffId: string;
+  staffName: string;
+  role: string;
+  grossSalary: number;
+  advanceDeduction: number;
+  tdsDeduction: number;
+  netPayable: number;
+}
+export interface PayrollRun {
+  id: string;
+  ownerId: string;
+  runNo: string;
+  periodBs: string;
+  date: string;
+  items: PayrollItem[];
+  totalGross: number;
+  totalAdvances: number;
+  totalTds: number;
+  totalNet: number;
+  status: PayrollStatus;
+  paymentMethod: PayrollPaymentMethod;
+  accountName: string;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export type TdsCategory =
+  | 'Rent'
+  | 'Service / Consultancy'
+  | 'Salary'
+  | 'Contract'
+  | 'Commission'
+  | 'Interest / Dividend'
+  | 'Other';
+export const TDS_CATEGORIES: { id: TdsCategory; defaultRate: number }[] = [
+  { id: 'Rent', defaultRate: 10 },
+  { id: 'Service / Consultancy', defaultRate: 1.5 },
+  { id: 'Salary', defaultRate: 1 },
+  { id: 'Contract', defaultRate: 1.5 },
+  { id: 'Commission', defaultRate: 15 },
+  { id: 'Interest / Dividend', defaultRate: 5 },
+  { id: 'Other', defaultRate: 1.5 },
+];
+export const TDS_CATEGORY_NAMES: TdsCategory[] = TDS_CATEGORIES.map((c) => c.id);
+export interface TdsEntry {
+  id: string;
+  ownerId: string;
+  refNo: string;
+  date: string;
+  periodBs: string;
+  payeeName: string;
+  payeePan: string;
+  category: TdsCategory;
+  baseAmount: number;
+  tdsRate: number;
+  tdsAmount: number;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+export type TaxPaymentKind = 'VAT' | 'TDS' | 'Income Tax';
+export const TAX_PAYMENT_KINDS: TaxPaymentKind[] = ['VAT', 'TDS', 'Income Tax'];
+export interface TaxPayment {
+  id: string;
+  ownerId: string;
+  voucherNo: string;
+  date: string;
+  periodBs: string;
+  kind: TaxPaymentKind;
+  amount: number;
+  paymentMethod: PayrollPaymentMethod;
+  notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }

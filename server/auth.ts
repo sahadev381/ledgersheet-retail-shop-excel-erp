@@ -350,6 +350,7 @@ export function isSubscriptionLocked(state: SubscriptionState | null): boolean {
     return !Number.isNaN(subEnd) && subEnd <= now;
   }
   if (state.planStatus === 'cancelled') return Number.isNaN(subEnd) || subEnd <= now;
+  if (state.planStatus === 'suspended') return true;
   return false;
 }
 
