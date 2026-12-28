@@ -316,7 +316,9 @@ export function createApp(): express.Express {
 
   // Full workbook load
   app.get('/api/workbook', (req: Request, res: Response) => {
-    res.json(fetchAllWorkbookData(authUser(req).uid));
+    const data = fetchAllWorkbookData(authUser(req).uid) as unknown as Record<string, unknown>;
+    data.challans = listChallans(authUser(req).uid);
+    res.json(data);
   });
 
   // Bill designer template

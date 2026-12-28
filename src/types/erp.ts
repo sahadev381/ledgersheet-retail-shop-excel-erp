@@ -584,6 +584,7 @@ export interface WorkbookData {
   customers: Customer[];
   suppliers: Supplier[];
   scratchCells: ScratchCell[];
+  challans?: DeliveryChallan[];
 }
 
 export interface ErpMetrics {

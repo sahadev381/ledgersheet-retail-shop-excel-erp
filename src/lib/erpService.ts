@@ -17,6 +17,7 @@ import type {
   CurrencyCode,
   Customer,
   CustomerInput,
+  DeliveryChallan,
   Expense,
   ExpenseInput,
   PaymentMethod,
@@ -52,6 +53,22 @@ export interface EstimateInputPayload {
   discountAmount?: number;
   notes?: string;
   items: { productId?: string; sku?: string; productName?: string; qty: number; unitPrice: number; discount?: number }[];
+}
+
+export interface ChallanInput {
+  date?: string;
+  customerId?: string;
+  customerName?: string;
+  deliveryAddress?: string;
+  notes?: string;
+  discount?: number;
+  discountAmount?: number;
+  invoicedNo?: string;
+  items: { productId?: string; sku?: string; productName?: string; qty: number; unitPrice: number; unitCost?: number; unit?: string; discount?: number }[];
+  challanNo?: string;
+  status?: string;
+  taxAmount?: number;
+  totalAmount?: number;
 }
 
 // Components import these input types from erpService (historical location).
@@ -193,6 +210,19 @@ export function closePosShift(countedCash: number): Promise<PosShift> {
 
 export function fetchEstimates(): Promise<Estimate[]> {
   return apiRequest<Estimate[]>('/estimates');
+}
+
+export function fetchChallans(): Promise<DeliveryChallan[]> {
+  return apiRequest<DeliveryChallan[]>('/challans');
+}
+export function createChallan(input: ChallanInput): Promise<DeliveryChallan> {
+  return apiRequest<DeliveryChallan>('/challans', { method: 'POST', body: input });
+}
+export function updateChallanStatus(id: string, status: string): Promise<DeliveryChallan> {
+  return apiRequest<DeliveryChallan>(`/challans/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status } });
+}
+export function deleteChallan(id: string): Promise<void> {
+  return apiRequest<void>(`/challans/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export function createEstimate(input: EstimateInputPayload): Promise<Estimate> {

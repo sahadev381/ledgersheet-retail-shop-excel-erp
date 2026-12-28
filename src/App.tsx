@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { authApi, type AuthUser } from './lib/api';
+import { authApi, apiRequest, type AuthUser } from './lib/api';
 import {
   ExpenseInput,
   ProductInput,
@@ -40,6 +40,7 @@ import {
   BillTemplate,
   CurrencyCode,
   Customer,
+  DeliveryChallan,
   Expense,
   PaymentMethod,
   PaymentStatus,
@@ -71,6 +72,7 @@ import { OrdersSheet } from './components/OrdersSheet';
 import { PosSheet } from './components/PosSheet';
 import { FrontpageBuilderSheet } from './components/FrontpageBuilderSheet';
 import { EstimatesSheet } from './components/EstimatesSheet';
+import { ChallansSheet } from './components/ChallansSheet';
 import { PaymentsSheet } from './components/PaymentsSheet';
 import { AccountsSheet } from './components/AccountsSheet';
 import { ReportsSheet } from './components/ReportsSheet';
@@ -89,6 +91,7 @@ function RetailErpApp() {
 
   const [profile, setProfile] = useState<ShopProfile | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const [challans, setChallans] = useState<DeliveryChallan[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -154,6 +157,7 @@ function RetailErpApp() {
       setProfile(shop);
       const [data, savedBill] = await Promise.all([fetchAllWorkbookData(), fetchBillTemplate()]);
       setProducts(data.products);
+      setChallans(data.challans ?? []);
       setSales(data.sales);
       setPurchases(data.purchases);
       setExpenses(data.expenses);
@@ -174,6 +178,7 @@ function RetailErpApp() {
     } else if (authReady && !user) {
       setProfile(null);
       setProducts([]);
+      setChallans([]);
       setSales([]);
       setPurchases([]);
       setExpenses([]);
@@ -584,6 +589,32 @@ function RetailErpApp() {
           priceIncludesVat={profile?.priceIncludesVat ?? true}
           onChanged={() => void loadWorkbook(true)}
           notify={notify}
+        />
+      ) : activeSheet === 'challans' ? (
+        <ChallansSheet
+          currency={currency}
+          shopName={profile?.shopName ?? ''}
+          defaultTaxRate={profile?.taxRate ?? 13}
+          challans={challans}
+          products={products}
+          customers={customers}
+          billTemplate={billTemplate}
+          onCreateChallan={async (input) => {
+            await apiRequest('/challans', { method: 'POST', body: input });
+            await loadWorkbook(true);
+            notify('Challan created.');
+          }}
+          onUpdateStatus={async (id, status) => {
+            await apiRequest(`/challans/${id}/status`, { method: 'PATCH', body: { status } });
+            await loadWorkbook(true);
+          }}
+          onConvertToSale={async () => {
+            notify('Convert to sale not yet wired.');
+          }}
+          onDeleteChallan={async (id) => {
+            await apiRequest(`/challans/${id}`, { method: 'DELETE' });
+            await loadWorkbook(true);
+          }}
         />
       ) : activeSheet === 'payments' ? (
         <PaymentsSheet
