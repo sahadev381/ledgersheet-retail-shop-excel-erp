@@ -15,6 +15,7 @@ import type {
 import type {
   BillTemplate,
   CurrencyCode,
+  AuditLog,
   Customer,
   CustomerInput,
   DeliveryChallan,
@@ -210,6 +211,10 @@ export function closePosShift(countedCash: number): Promise<PosShift> {
 
 export function fetchEstimates(): Promise<Estimate[]> {
   return apiRequest<Estimate[]>('/estimates');
+}
+
+export function fetchAuditLog(): Promise<AuditLog[]> {
+  return apiRequest<AuditLog[]>('/audit-log');
 }
 
 export function fetchChallans(): Promise<DeliveryChallan[]> {

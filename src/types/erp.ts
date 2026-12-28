@@ -27,6 +27,35 @@ export type ExpenseCategory =
   | 'Maintenance'
   | 'Other';
 
+export type AuditAction =
+  | 'VOID_SALE'
+  | 'DELETE_RECORD'
+  | 'STOCK_ADJUST'
+  | 'JOURNAL_POST'
+  | 'PAYROLL_PAID'
+  | 'BACKUP_RESTORE'
+  | 'BULK_IMPORT'
+  | 'SETTINGS_UPDATE'
+  | 'ROLE_UNLOCK';
+
+export const AUDIT_ACTIONS: AuditAction[] = [
+  'VOID_SALE', 'DELETE_RECORD', 'STOCK_ADJUST', 'JOURNAL_POST', 'PAYROLL_PAID',
+  'BACKUP_RESTORE', 'BULK_IMPORT', 'SETTINGS_UPDATE', 'ROLE_UNLOCK',
+];
+
+export interface AuditLog {
+  id: string;
+  ownerId: string;
+  action: AuditAction;
+  entityType: string;
+  refNo: string;
+  summary: string;
+  actorRole: string;
+  amount: number;
+  date: string;
+  createdAt?: string | null;
+}
+
 export type SheetId =
   | 'dashboard'
   | 'daybook'

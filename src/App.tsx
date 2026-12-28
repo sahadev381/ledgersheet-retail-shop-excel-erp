@@ -23,6 +23,7 @@ import {
   ensureShopProfile,
   publishFrontpage,
   fetchAllWorkbookData,
+  fetchAuditLog,
   fetchBillTemplate,
   saveBillTemplate,
   saveScratchCell,
@@ -37,6 +38,7 @@ import {
 } from './lib/erpService';
 import { exportFullWorkbook } from './lib/excelIO';
 import {
+  AuditLog,
   BillTemplate,
   CurrencyCode,
   Customer,
@@ -81,6 +83,7 @@ import { BillDesignerSheet } from './components/BillDesignerSheet';
 import { FormulaSheet } from './components/FormulaSheet';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { SettingsModal } from './components/SettingsModal';
+import { AuditLogModal } from './components/AuditLogModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -105,6 +108,8 @@ function RetailErpApp() {
   const [showImport, setShowImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showAuditLog, setShowAuditLog] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [showNewSale, setShowNewSale] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -727,6 +732,14 @@ function RetailErpApp() {
       )}
 
       <OfflineIndicator />
+
+      {showAuditLog && (
+        <AuditLogModal
+          logs={auditLogs}
+          currency={currency}
+          onClose={() => setShowAuditLog(false)}
+        />
+      )}
 
       {showSearch && (
         <GlobalSearchModal
