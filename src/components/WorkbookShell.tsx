@@ -403,7 +403,7 @@ export function WorkbookShell({
 
   return (
     <div className="h-[100dvh] flex bg-slate-50 overflow-hidden print:h-auto print:overflow-visible print:block">
-      <aside className="no-print hidden lg:flex w-[232px] shrink-0 bg-white border-r border-slate-200 flex-col">
+      <aside className="ls-desktop-sidebar no-print hidden lg:flex w-[232px] shrink-0 bg-white border-r border-slate-200 flex-col">
         {renderSidebarNav()}
       </aside>
 
@@ -420,7 +420,7 @@ export function WorkbookShell({
       )}
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden print:overflow-visible print:block">
-        <header className="no-print h-14 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-3">
+        <header className="ls-shell-header no-print h-14 shrink-0 bg-white border-b border-slate-200 px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-3 min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -583,7 +583,7 @@ export function WorkbookShell({
 
       <nav
         aria-label={t('छिटो मेनु', 'Quick navigation')}
-        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 backdrop-blur border-t border-slate-200 flex items-center justify-around px-1"
+        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[calc(56px+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-white/95 backdrop-blur border-t border-slate-200 flex items-center justify-around px-1 min-w-0 max-w-full"
       >
         {(
           [

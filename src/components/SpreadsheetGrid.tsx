@@ -174,7 +174,7 @@ export function SpreadsheetGrid<T extends { id: string }>({
   }
 
   return (
-    <div className="flex-1 overflow-auto bg-white border-t border-slate-200">
+    <div className="flex-1 min-w-0 min-h-0 overflow-auto bg-white border-t border-slate-200 ls-scrollbar-safe">
       <table className="w-full min-w-[780px] border-collapse text-[13px]">
         <thead className="sticky top-0 z-10 bg-slate-100">
           {/* Column letter strip like Excel */}
