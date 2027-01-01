@@ -1,5 +1,5 @@
 import NepaliDate from 'nepali-date-converter';
-import { amountInWordsNpr } from './numberToWords';
+import { amountInWordsNpr } from './numberToWords.ts';
 
 /**
  * Bikram Sambat (BS) helpers used by both the API server (Node) and the frontend.
