@@ -162,7 +162,7 @@ export function DashboardView({
     <div className="flex-1 overflow-auto bg-slate-50 p-5 lg:p-6">
       <div className="max-w-[1400px] mx-auto space-y-6">
         {/* KPI Strip */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-lg divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+        <section className="ls-card-grid grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-lg divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
           <div className="p-5">
             <p className="text-xs font-medium text-slate-500">Total Revenue</p>
             <p className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
@@ -218,7 +218,7 @@ export function DashboardView({
         </section>
 
         {/* Secondary Financial Row */}
-        <section className="grid grid-cols-1 md:grid-cols-3 bg-white border border-slate-200 rounded-lg divide-y md:divide-y-0 md:divide-x divide-slate-200 text-sm">
+        <section className="ls-card-grid grid grid-cols-1 md:grid-cols-3 bg-white border border-slate-200 rounded-lg divide-y md:divide-y-0 md:divide-x divide-slate-200 text-sm">
           <div className="px-5 py-3.5 flex items-center justify-between">
             <span className="text-slate-500">Retail Stock Value</span>
             <span className="font-mono tabular-nums font-semibold text-slate-900">

@@ -115,7 +115,7 @@ export function BillDesignerSheet({
   ];
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden bg-slate-50">
+    <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden bg-slate-50 ls-scrollbar-safe">
       {/* Left Controls Panel */}
       <aside className="no-print w-full lg:w-[360px] xl:w-[390px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col min-h-0 max-h-[50vh] lg:max-h-none">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">

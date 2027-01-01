@@ -131,7 +131,7 @@ export function FormulaSheet({ cells, metrics, onSaveCell }: FormulaSheetProps) 
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-white">
+    <div className="flex-1 flex flex-col min-h-0 bg-white ls-scrollbar-safe">
       {/* Live Formula Bar */}
       <div className="h-10 shrink-0 bg-white border-b border-slate-200 px-3 flex items-center gap-2 text-xs">
         <div className="w-12 h-6 border border-slate-200 rounded bg-slate-50 flex items-center justify-center font-mono font-semibold text-slate-800 shrink-0">

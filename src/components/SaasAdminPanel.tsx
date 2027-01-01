@@ -311,7 +311,7 @@ export function SaasAdminPanel({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-slate-50 overflow-auto">
+    <div className="flex-1 flex flex-col min-h-0 bg-slate-50 overflow-auto ls-scrollbar-safe">
       <div className="max-w-[1440px] w-full mx-auto p-4 sm:p-6 space-y-5">
         {/* Top Console Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">

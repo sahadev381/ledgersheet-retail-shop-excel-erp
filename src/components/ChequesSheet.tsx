@@ -284,7 +284,7 @@ export function ChequesSheet({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-slate-50 overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col bg-slate-50 overflow-hidden ls-scrollbar-safe">
       {/* KPI strip */}
       <div className="shrink-0 p-3 sm:p-4 border-b border-slate-200 bg-white space-y-3">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">

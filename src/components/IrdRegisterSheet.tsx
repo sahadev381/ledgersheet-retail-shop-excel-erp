@@ -87,7 +87,7 @@ export function IrdRegisterSheet({ shopName, currency, sales, purchases, onNotif
   ];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50 ls-scrollbar-safe">
       <div className="px-4 py-3 bg-white border-b border-slate-200 flex flex-wrap items-center gap-2">
         <div className="mr-2">
           <div className="text-sm font-bold text-slate-900 flex items-center gap-2">

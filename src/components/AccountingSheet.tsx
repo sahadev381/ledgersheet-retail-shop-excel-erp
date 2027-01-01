@@ -434,7 +434,7 @@ export function AccountingSheet({ currency, shopName, onDataChanged, notify }: A
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-slate-50/60">
+    <div className="flex-1 flex flex-col min-h-0 bg-slate-50/60 ls-scrollbar-safe">
       {/* Toolbar */}
       <div className="no-print px-4 pt-3 pb-2.5 bg-slate-50 border-b border-slate-200 space-y-2.5 shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2">

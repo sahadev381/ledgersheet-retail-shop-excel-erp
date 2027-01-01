@@ -1,0 +1,77 @@
+.ls-scrollbar-safe {
+  min-width: 0;
+}
+
+/* Mobile/tablet shell: stop desktop-only fixed rows and keep all operational grids usable. */
+@media (max-width: 1023px) {
+  .ls-page-pad {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+
+  .ls-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .ls-mobile-scroll {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ls-modal-safe {
+    max-height: calc(100dvh - 16px) !important;
+  }
+}
+
+@media (max-width: 639px) {
+  html, body, #root {
+    min-width: 320px;
+  }
+
+  .ls-card-grid,
+  .ls-card-grid-1,
+  .ls-card-grid > * {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .ls-hide-mobile {
+    display: none !important;
+  }
+
+  .ls-mobile-stack,
+  .ls-mobile-stack > * {
+    width: 100% !important;
+  }
+
+  .ls-mobile-stack {
+    flex-direction: column !important;
+  }
+
+  .ls-mobile-table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ls-mobile-table table {
+    min-width: 760px;
+  }
+
+  .ls-modal-safe {
+    margin: 8px;
+    width: calc(100vw - 16px) !important;
+    max-height: calc(100dvh - 16px) !important;
+  }
+
+  .ls-form-grid,
+  .ls-form-grid > * {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  /* Spreadsheet-style cells stay usable through horizontal scrolling. */
+  [role="grid"] {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+}

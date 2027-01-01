@@ -192,7 +192,7 @@ export function PurchasesSheet({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-white">
+    <div className="flex-1 flex flex-col min-h-0 bg-white ls-scrollbar-safe">
       <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -281,7 +281,7 @@ export function PurchasesSheet({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={submitAdd} className="p-5 grid grid-cols-2 gap-3 text-xs">
+            <form onSubmit={submitAdd} className="ls-form-grid p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">PO #</label>
                 <input

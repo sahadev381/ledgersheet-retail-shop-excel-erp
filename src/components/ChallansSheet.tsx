@@ -124,7 +124,7 @@ export function ChallansSheet({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-white">
+    <div className="flex-1 flex flex-col min-h-0 bg-white ls-scrollbar-safe">
       {/* KPI strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-slate-200 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 bg-white">
         <div className="px-4 py-3">

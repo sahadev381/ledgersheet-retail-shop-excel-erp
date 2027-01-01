@@ -332,7 +332,7 @@ export function PosSheet({
 
         {error && <p className="text-[11.5px] text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 mb-3">{error}</p>}
 
-        <div className="grid lg:grid-cols-[1fr_360px] gap-4 items-start">
+        <div className="ls-card-grid grid lg:grid-cols-[1fr_360px] gap-4 items-start">
           <section className="bg-white border border-slate-200 rounded-lg p-3.5">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">

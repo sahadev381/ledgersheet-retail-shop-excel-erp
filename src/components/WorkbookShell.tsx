@@ -402,7 +402,7 @@ export function WorkbookShell({
   );
 
   return (
-    <div className="h-screen flex bg-slate-50 overflow-hidden print:h-auto print:overflow-visible print:block">
+    <div className="h-[100dvh] flex bg-slate-50 overflow-hidden print:h-auto print:overflow-visible print:block">
       <aside className="no-print hidden lg:flex w-[232px] shrink-0 bg-white border-r border-slate-200 flex-col">
         {renderSidebarNav()}
       </aside>
@@ -576,7 +576,7 @@ export function WorkbookShell({
 
         {subscriptionBanner}
 
-        <main className="flex-1 min-h-0 flex flex-col overflow-hidden pb-14 lg:pb-0 print:pb-0 print:overflow-visible print:block">
+        <main className="flex-1 min-h-0 flex flex-col overflow-hidden pb-[calc(14px+env(safe-area-inset-bottom))] lg:pb-0 print:pb-0 print:overflow-visible print:block ls-scrollbar-safe">
           {children}
         </main>
       </div>
