@@ -159,7 +159,7 @@ export function DashboardView({
   }
 
   return (
-    <div className="ls-scrollbar-safe flex-1 overflow-auto bg-slate-50 p-3 sm:p-4 lg:p-6">
+    <div className="ls-scrollbar-safe flex-1 overflow-auto bg-slate-50 p-2 sm:p-4 lg:p-6 [overflow-x:hidden]">
       <div className="w-full max-w-[1400px] mx-auto space-y-4 sm:space-y-6 min-w-0">
         {/* KPI Strip */}
         <section className="ls-card-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 bg-white border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x xl:divide-x divide-slate-200 min-w-0">
