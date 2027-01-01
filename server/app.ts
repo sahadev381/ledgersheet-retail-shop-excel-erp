@@ -37,6 +37,7 @@ import { createRecurring, deleteRecurring, listRecurring, updateRecurring } from
 import { listAuditLog, recordAudit } from './auditRepo.ts';
 import {
   addSaasAdmin,
+  BOOTSTRAP_SUPER_ADMIN_EMAIL,
   createSaasTenant,
   deleteSaasPayment,
   deleteSaasTenant,
@@ -50,6 +51,7 @@ import {
   updateSaasTenant,
 } from './saasRepo.ts';
 import { createMoneyAccount, listMoneyAccounts, listMoneyMovements, recordMoneyPayment, transferBetweenMoneyAccounts } from './moneyRepo.ts';
+import { bookkeeperSourcePath, getImportJob, startBookkeeperImport } from './importJob.ts';
 import { db, nowIso, ROOT_DIR, withTx } from './db.ts';
 import {
   batchImportExpenses,
@@ -316,6 +318,37 @@ export function createApp(): express.Express {
   app.delete('/api/admin/saas/admins/:id', requireSaasAdmin, (req: Request, res: Response) => {
     removeSaasAdmin(req.params.id);
     res.json({ ok: true });
+  });
+
+  // ---------- BookKeeper backup import (one-shot migration) ----------
+  // Upload the BookKeeper SQLite backup as the raw request body; the server
+  // runs scripts/import-bookkeeper.ts as a child process against the same
+  // database, flushing the target shop's old rows first. Progress and the
+  // post-import invariant checks are readable via the status endpoint.
+  app.post(
+    '/api/admin/import-bookkeeper',
+    requireSaasAdmin,
+    express.raw({ type: 'application/octet-stream', limit: '64mb' }),
+    (req: Request, res: Response) => {
+      const body = req.body as Buffer | undefined;
+      if (!body || body.length < 512) throw new HttpError(400, 'Upload the BookKeeper backup file as the raw body with Content-Type: application/octet-stream.');
+      const sourcePath = bookkeeperSourcePath();
+      fs.writeFileSync(sourcePath, body);
+      const username = String(req.query.username ?? BOOTSTRAP_SUPER_ADMIN_EMAIL).trim();
+      startBookkeeperImport(sourcePath, username);
+      res.status(202).json({ uploaded: true, bytes: body.length, sourcePath, username, job: getImportJob() });
+    }
+  );
+  // Re-run the import with the previously uploaded source file (retry).
+  app.post('/api/admin/import-bookkeeper/run', requireSaasAdmin, (req: Request, res: Response) => {
+    const sourcePath = bookkeeperSourcePath();
+    if (!fs.existsSync(sourcePath)) throw new HttpError(404, 'No uploaded BookKeeper source file — POST it first.');
+    const username = String(req.body?.username ?? BOOTSTRAP_SUPER_ADMIN_EMAIL).trim();
+    startBookkeeperImport(sourcePath, username);
+    res.status(202).json({ started: true, sourcePath, username });
+  });
+  app.get('/api/admin/import-bookkeeper/status', requireSaasAdmin, (_req: Request, res: Response) => {
+    res.json(getImportJob());
   });
 
   // ---------- Everything below requires a signed-in session ----------
