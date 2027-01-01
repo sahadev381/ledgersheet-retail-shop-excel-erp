@@ -159,10 +159,10 @@ export function DashboardView({
   }
 
   return (
-    <div className="flex-1 overflow-auto bg-slate-50 p-5 lg:p-6">
-      <div className="max-w-[1400px] mx-auto space-y-6">
+    <div className="ls-scrollbar-safe flex-1 overflow-auto bg-slate-50 p-3 sm:p-4 lg:p-6">
+      <div className="w-full max-w-[1400px] mx-auto space-y-4 sm:space-y-6 min-w-0">
         {/* KPI Strip */}
-        <section className="ls-card-grid grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-lg divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+        <section className="ls-card-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 bg-white border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x xl:divide-x divide-slate-200 min-w-0">
           <div className="p-5">
             <p className="text-xs font-medium text-slate-500">Total Revenue</p>
             <p className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
@@ -218,7 +218,7 @@ export function DashboardView({
         </section>
 
         {/* Secondary Financial Row */}
-        <section className="ls-card-grid grid grid-cols-1 md:grid-cols-3 bg-white border border-slate-200 rounded-lg divide-y md:divide-y-0 md:divide-x divide-slate-200 text-sm">
+        <section className="ls-card-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 bg-white border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-200 text-sm min-w-0">
           <div className="px-5 py-3.5 flex items-center justify-between">
             <span className="text-slate-500">Retail Stock Value</span>
             <span className="font-mono tabular-nums font-semibold text-slate-900">
@@ -240,8 +240,8 @@ export function DashboardView({
         </section>
 
         {/* Charts Row */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5">
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 min-w-0">
+          <div className="xl:col-span-7 min-w-0 bg-white border border-slate-200 rounded-lg p-3 sm:p-5">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Sales, Gross Profit & Expenses</h2>
@@ -285,7 +285,7 @@ export function DashboardView({
             )}
           </div>
 
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5">
+          <div className="xl:col-span-5 min-w-0 bg-white border border-slate-200 rounded-lg p-3 sm:p-5">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Inventory Value by Category</h2>
@@ -332,8 +332,8 @@ export function DashboardView({
         </section>
 
         {/* Tables Row */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 min-w-0">
+          <div className="xl:col-span-5 min-w-0 bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Restock Watchlist</h2>
               <button
@@ -381,7 +381,7 @@ export function DashboardView({
             )}
           </div>
 
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="xl:col-span-7 min-w-0 bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Recent Sales Invoices</h2>
               <button
