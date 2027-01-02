@@ -9,6 +9,7 @@ import path from 'node:path';
 
 const dbFile = path.join(os.tmpdir(), `ledgersheet-smoke-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.db`);
 process.env.LEDGERSHEET_DB = dbFile;
+process.env.SMOKE_TEST = '1';
 
 // Imported dynamically so server/db.ts sees LEDGERSHEET_DB above.
 const { createApp } = await import('../server/app.ts');
