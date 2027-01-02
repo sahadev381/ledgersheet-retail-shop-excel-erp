@@ -7,6 +7,7 @@ import {
   fetchInventoryAlerts,
   fetchJournalEntries,
   fetchLedger,
+  fetchPurchaseRegister,
   fetchSalesRegister,
   fetchItemProfit,
   fetchProfitLoss,
@@ -31,7 +32,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -50,6 +51,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'supplierledger', label: 'Supplier Ledger' },
   { id: 'vatsales', label: 'VAT Sales' },
   { id: 'bikri', label: 'Bikri Khata' },
+  { id: 'kharid', label: 'Kharid Khata' },
   { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
@@ -120,6 +122,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [supplierLedger, setSupplierLedger] = useState<{ opening: number; rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }>; closing: number } | null>(null);
   const [vatSales, setVatSales] = useState<any>(null);
   const [bikriSales, setBikriSales] = useState<any>(null);
+  const [kharidPurchases, setKharidPurchases] = useState<any>(null);
   const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
@@ -234,6 +237,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       }
       else if (tab === 'vatsales') setVatSales(await fetchSalesRegister({ from, to }));
       else if (tab === 'bikri') setBikriSales(await fetchSalesRegister({ from, to }));
+      else if (tab === 'kharid') setKharidPurchases(await fetchPurchaseRegister({ from, to }));
       else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
@@ -375,6 +379,14 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         r.taxTreatment === 'taxable' ? r.taxableAmount : 0,
         r.taxTreatment === 'taxable' ? r.vatAmount : 0,
         r.taxTreatment === 'zero_rated' ? r.taxableAmount : 0, '', '', '',
+      ]), 'xlsx');
+    } else if (tab === 'kharid' && kharidPurchases) {
+      exportSheetFile('Kharid Khata', ['मिति', 'बीजक नं.', 'प्रज्ञापनपत्र नं.', 'आपूर्तिकर्ताको नाम', 'आपूर्तिकर्ताको PAN', 'जम्मा खरिद मूल्य', 'कर छुट मूल्य', 'करयोग्य खरिद मूल्य', 'करयोग्य खरिद कर', 'करयोग्य पैठारी मूल्य', 'करयोग्य पैठारी कर', 'पूंजीगत करयोग्य मूल्य', 'पूंजीगत कर'], (kharidPurchases.rows ?? []).filter((r: any) => r.status === 'Received').map((r: any) => [
+        r.dateBs || r.date, r.supplierInvoiceNo || r.poNo, '', r.supplierName, r.supplierPan, r.totalCost,
+        r.taxTreatment === 'exempt' ? r.taxableAmount : 0,
+        r.taxTreatment === 'taxable' ? r.taxableAmount : 0,
+        r.taxTreatment === 'taxable' ? r.vatAmount : 0,
+        0, 0, 0, 0,
       ]), 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -1038,6 +1050,45 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                   {(bikriSales.rows ?? []).length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-400">No entries in this period.</td></tr>}
                 </tbody>
                 <tfoot><tr className="border-t border-slate-200 font-bold text-xs"><td colSpan={4} className="px-3 py-2">जम्मा</td><td className="px-3 py-2 text-right tabular-nums">{money(bikriSales.totals?.grossTotal ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">{money(bikriSales.totals?.exemptSales ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">{money(bikriSales.totals?.taxableSales ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">{money(bikriSales.totals?.outputVat ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">{money(bikriSales.totals?.zeroRatedSales ?? 0)}</td></tr></tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'kharid' && kharidPurchases && (
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div><h3 className="text-sm font-bold text-slate-900">खरिद खाता</h3><p className="text-[11px] text-slate-500">(नियम २३ को उपनियम (१) को खण्ड (छ) संग सम्बन्धित) · {shopName}</p></div>
+              <button type="button" onClick={() => window.print()} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] rounded-md">Print Kharid Khata</button>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Documents" value={String(kharidPurchases.totals?.count ?? 0)} />
+              <MetricCard label="Taxable Purchases" value={money(kharidPurchases.totals?.taxablePurchases ?? 0)} />
+              <MetricCard label="Input VAT" value={money(kharidPurchases.totals?.inputVatEligible ?? 0)} tone="text-emerald-700" />
+              <MetricCard label="Gross Total" value={money(kharidPurchases.totals?.grossTotal ?? 0)} />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">मिति</th><th className="px-3 py-2 font-medium">बीजक नं.</th><th className="px-3 py-2 font-medium">आपूर्तिकर्ता</th><th className="px-3 py-2 font-medium">PAN</th><th className="px-3 py-2 font-medium text-right">जम्मा खरिद</th><th className="px-3 py-2 font-medium text-right">कर छुट</th><th className="px-3 py-2 font-medium text-right">करयोग्य मूल्य</th><th className="px-3 py-2 font-medium text-right">कर</th><th className="px-3 py-2 font-medium text-right">पूंजीगत करयोग्य</th>
+                </tr></thead>
+                <tbody>
+                  {(kharidPurchases.rows ?? []).filter((r: any) => r.status === 'Received').map((r: any) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 font-mono whitespace-nowrap">{r.dateBs || r.date}</td>
+                      <td className="px-3 py-2 font-mono text-slate-700">{r.supplierInvoiceNo || r.poNo}</td>
+                      <td className="px-3 py-2 text-slate-800">{r.supplierName}<span className="block text-[10px] text-slate-400">{r.sku} {r.productName}</span></td>
+                      <td className="px-3 py-2 font-mono text-slate-500">{r.supplierPan || '—'}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.totalCost)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.taxTreatment === 'exempt' ? r.taxableAmount : 0)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.taxTreatment === 'taxable' ? r.taxableAmount : 0)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.taxTreatment === 'taxable' ? r.vatAmount : 0)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">0.00</td>
+                    </tr>
+                  ))}
+                  {(kharidPurchases.rows ?? []).filter((r: any) => r.status === 'Received').length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-400">No entries in this period.</td></tr>}
+                </tbody>
+                <tfoot><tr className="border-t border-slate-200 font-bold text-xs"><td colSpan={4} className="px-3 py-2">जम्मा</td><td className="px-3 py-2 text-right tabular-nums">{money(kharidPurchases.totals?.grossTotal ?? 0)}</td><td /><td className="px-3 py-2 text-right tabular-nums">{money(kharidPurchases.totals?.taxablePurchases ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">{money(kharidPurchases.totals?.inputVatEligible ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">0.00</td></tr></tfoot>
               </table>
             </div>
           </div>
