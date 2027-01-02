@@ -12,6 +12,7 @@ import { exportSheetFile } from '../lib/excelIO';
 import { waPhone } from './PartyLedgerModal';
 import { AgingReport, ItemProfitReport, ProfitLossReport } from '../types/accounting';
 import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
+import { REPORT_CATEGORIES, REPORT_REGISTRY, ReportCategory } from '../lib/reportRegistry';
 
 interface ReportsSheetProps {
   currency: CurrencyCode;
@@ -70,6 +71,8 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [alerts, setAlerts] = useState<InventoryAlerts | null>(null);
   const [vat, setVat] = useState<any>(null);
   const [tds, setTds] = useState<any>(null);
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
   const applyPreset = (name: string) => {
     setPreset(name);
@@ -186,6 +189,25 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
             <button type="button" onClick={exportCurrent} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] hover:bg-[#0d6835] rounded-md">
               <Download className="w-3.5 h-3.5" /> Excel
             </button>
+          </div>
+        </div>
+
+        <div className="mb-4 rounded-lg border border-slate-200 bg-white p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex-1 min-w-[220px]"><input value={reportSearch} onChange={(e) => setReportSearch(e.target.value)} placeholder="Search 90+ reports…" className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-md" /></div>
+            <select value={reportCategory} onChange={(e) => setReportCategory(e.target.value as 'All' | ReportCategory)} className={inputCls}>
+              <option value="All">All Categories</option>
+              {REPORT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <span className="text-[11px] text-slate-500">{REPORT_REGISTRY.length} reports registered</span>
+          </div>
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-32 overflow-auto">
+            {REPORT_REGISTRY.filter((r) => (reportCategory === 'All' || r.category === reportCategory) && (`${r.title} ${r.ne} ${r.category}`).toLowerCase().includes(reportSearch.toLowerCase())).slice(0, 18).map((r) => (
+              <div key={r.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-slate-100 bg-slate-50">
+                <span className="min-w-0 truncate text-[11.5px] text-slate-700"><b>{r.title}</b><span className="text-slate-400"> · {r.ne}</span></span>
+                <span className={`text-[9.5px] font-semibold ${r.status === 'live' ? 'text-emerald-700' : 'text-slate-400'}`}>{r.status === 'live' ? 'LIVE' : 'SOON'}</span>
+              </div>
+            ))}
           </div>
         </div>
 
