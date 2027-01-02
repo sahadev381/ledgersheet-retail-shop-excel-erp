@@ -1020,13 +1020,69 @@ function RetailErpApp() {
   );
 }
 
-export default function App() {
-  // Public online storefront — no login required (Phase 4).
-  const isStorefront =
-    typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/shop';
+function SaasRoute() {
+  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const me = await authApi.me();
+        if (cancelled) return;
+        setUser(me);
+        const admin = await apiRequest<{ isSuperAdmin: boolean }>('/admin/me');
+        if (!cancelled) setIsAdmin(admin.isSuperAdmin);
+      } catch {
+        if (!cancelled) setUser(null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">Loading SaaS admin…</div>;
+  }
+  if (!user) {
+    return <AuthGate onAuthenticated={(next) => setUser(next)} />;
+  }
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-sm w-full bg-white border border-slate-200 rounded-lg p-6 text-center shadow-sm">
+          <h1 className="text-base font-bold text-slate-900">SaaS Admin access required</h1>
+          <p className="mt-2 text-xs text-slate-500">यो account सँग platform administrator permission छैन।</p>
+          <button type="button" onClick={() => { window.history.pushState({}, '', '/'); window.location.reload(); }} className="mt-4 px-3 py-2 text-xs font-semibold text-white bg-[#107c41] rounded-md">Shop panel मा जानुहोस्</button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <ErrorBoundary>
-      {isStorefront ? <Storefront /> : <RetailErpApp />}
-    </ErrorBoundary>
+    <div className="h-[100dvh] w-full bg-slate-50 overflow-hidden">
+      {toast && <div role="status" className="fixed top-4 right-4 z-[80] rounded-md bg-slate-900 px-3 py-2 text-xs text-white">{toast}</div>}
+      <SaasAdminPanel
+        currentUserUid={user.uid}
+        currentUserEmail={user.username}
+        onNotify={(message) => {
+          setToast(message);
+          window.setTimeout(() => setToast(null), 2800);
+        }}
+      />
+    </div>
   );
+}
+
+export default function App() {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/';
+  // Public online storefront — no login required.
+  if (pathname === '/shop') return <ErrorBoundary><Storefront /></ErrorBoundary>;
+  // Dedicated SaaS operator route.
+  if (pathname === '/saas') return <ErrorBoundary><SaasRoute /></ErrorBoundary>;
+  // `/login` is the company login route; `/` is the company workbook.
+  return <ErrorBoundary><RetailErpApp /></ErrorBoundary>;
 }

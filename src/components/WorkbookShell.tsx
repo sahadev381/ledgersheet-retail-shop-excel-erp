@@ -334,37 +334,7 @@ export function WorkbookShell({
           );
         })}
 
-        {isSuperAdmin && (
-          <div className="pt-2 border-t border-slate-200">
-            <div className="px-2.5 mb-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
-              {t('प्लेटफर्म', 'Platform')}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onSelectSheet('saas-admin');
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full px-2.5 py-2 rounded-md flex items-center justify-between gap-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                activeSheet === 'saas-admin'
-                  ? 'bg-[#e8f4ed] text-[#0d6835] font-semibold'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <ShieldCheck
-                  className={`w-4 h-4 shrink-0 ${
-                    activeSheet === 'saas-admin' ? 'text-[#107c41]' : 'text-[#107c41]/70'
-                  }`}
-                />
-                <span className="truncate">{t('SaaS सुपर एडमिन', 'SaaS Admin')}</span>
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[9.5px] font-mono font-bold text-slate-600">
-                ADMIN
-              </span>
-            </button>
-          </div>
-        )}
+        {/* SaaS Platform is intentionally separate and available only at /saas. */}
       </nav>
 
       <div className="p-3 border-t border-slate-200 bg-slate-50/70 space-y-2 shrink-0">
