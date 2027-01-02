@@ -6,12 +6,13 @@ import {
   fetchItemProfit,
   fetchProfitLoss,
   fetchTdsRegister,
+  fetchBalanceSheet,
   fetchTrialBalance,
   fetchVatReturn,
 } from '../lib/erpService';
 import { exportSheetFile } from '../lib/excelIO';
 import { waPhone } from './PartyLedgerModal';
-import { AgingReport, ItemProfitReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
+import { AgingReport, BalanceSheetReport, ItemProfitReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
 import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
 import { REPORT_CATEGORIES, REPORT_REGISTRY, ReportCategory } from '../lib/reportRegistry';
 
@@ -21,11 +22,12 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
   { id: 'trial', label: 'Trial Balance' },
+  { id: 'balance', label: 'Balance Sheet' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -74,6 +76,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [vat, setVat] = useState<any>(null);
   const [tds, setTds] = useState<any>(null);
   const [trialBalance, setTrialBalance] = useState<TrialBalanceReport | null>(null);
+  const [balanceSheet, setBalanceSheet] = useState<BalanceSheetReport | null>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -100,6 +103,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     try {
       if (tab === 'pl') setPl(await fetchProfitLoss({ from, to }));
       else if (tab === 'trial') setTrialBalance(await fetchTrialBalance(to));
+      else if (tab === 'balance') setBalanceSheet(await fetchBalanceSheet(to));
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -147,6 +151,19 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       exportSheetFile('Trial Balance', ['Code', 'Account', 'Type', 'Debit', 'Credit'], [
         ...trialBalance.rows.map((r) => [r.code, r.name, r.type, r.debit, r.credit]),
         ['', 'TOTAL', '', trialBalance.totalDebit, trialBalance.totalCredit],
+      ], 'xlsx');
+    } else if (tab === 'balance' && balanceSheet) {
+      const row = (section: string, r: any) => [section, r.code, r.name, r.amount];
+      exportSheetFile('Balance Sheet', ['Section', 'Code', 'Account', 'Amount'], [
+        ...balanceSheet.assets.map((r) => row('Assets', r)),
+        ['Assets', '', 'Total Assets', balanceSheet.totalAssets],
+        ...balanceSheet.liabilities.map((r) => row('Liabilities', r)),
+        ['Liabilities', '', 'Total Liabilities', balanceSheet.totalLiabilities],
+        ...balanceSheet.equity.map((r) => row('Equity', r)),
+        ['Equity', '', 'Current Earnings', balanceSheet.currentEarnings],
+        ['Equity', '', 'Total Equity', balanceSheet.totalEquity],
+        ['', '', 'Total Liabilities & Equity', balanceSheet.totalLiabilitiesAndEquity],
+        ['', '', 'Balanced', balanceSheet.balanced ? 'Yes' : 'No'],
       ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -296,6 +313,33 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                   {trialBalance.rows.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-400">No accounts.</td></tr>}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'balance' && balanceSheet && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Total Assets" value={money(balanceSheet.totalAssets)} tone="text-slate-900" />
+              <MetricCard label="Liabilities" value={money(balanceSheet.totalLiabilities)} tone="text-amber-700" />
+              <MetricCard label="Equity" value={money(balanceSheet.totalEquity)} tone="text-[#107c41]" />
+              <MetricCard label="Balanced" value={balanceSheet.balanced ? 'Yes' : 'No'} tone={balanceSheet.balanced ? 'text-emerald-700' : 'text-red-600'} />
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              {([
+                ['Assets', balanceSheet.assets, balanceSheet.totalAssets],
+                ['Liabilities', balanceSheet.liabilities, balanceSheet.totalLiabilities],
+                ['Equity', [...balanceSheet.equity, { accountId: 'current-earnings', code: '', name: 'Current Earnings', amount: balanceSheet.currentEarnings }], balanceSheet.totalEquity],
+              ] as const).map(([title, rows, total]) => (
+                <div key={title} className="bg-white border border-slate-200 rounded-lg p-4">
+                  <h3 className="text-xs font-bold text-slate-800 mb-2">{title}</h3>
+                  {rows.map((r:any) => (
+                    <div key={r.accountId} className="flex justify-between text-xs py-1 gap-3"><span className="text-slate-600 truncate">{r.name}</span><span className="tabular-nums font-medium shrink-0">{money(r.amount)}</span></div>
+                  ))}
+                  {rows.length === 0 && <p className="text-xs text-slate-400">No rows.</p>}
+                  <div className="border-t border-slate-100 mt-2 pt-2 flex justify-between text-xs font-bold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div>
+                </div>
+              ))}
             </div>
           </div>
         )}
