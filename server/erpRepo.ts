@@ -304,6 +304,8 @@ interface ShopRow {
   invoice_prefix: string;
   store_enabled: number;
   store_slug: string;
+  custom_domain: string;
+  fiscal_year_start_month: number;
   frontpage_json: string;
   frontpage_draft_json: string;
   phone: string;
@@ -598,6 +600,8 @@ function rowToShop(r: ShopRow): ShopProfile {
     invoicePrefix: r.invoice_prefix || 'INV',
     storeEnabled: Boolean(r.store_enabled),
     storeSlug: r.store_slug ?? '',
+    customDomain: r.custom_domain ?? '',
+    fiscalYearStartMonth: r.fiscal_year_start_month ?? 4,
     frontpage: parseFrontpage(r.frontpage_json),
     frontpageDraft:
       r.frontpage_draft_json && r.frontpage_draft_json.trim() !== '' && r.frontpage_draft_json.trim() !== '{}'
@@ -902,6 +906,8 @@ export function ensureShopProfile(uid: string, displayName?: string | null): Sho
     invoicePrefix: 'INV',
     storeEnabled: false,
     storeSlug: '',
+    customDomain: '',
+    fiscalYearStartMonth: 4,
     frontpage: { ...DEFAULT_FRONTPAGE_CONFIG },
     phone: '',
     webPriceTier: 'retail',
@@ -948,14 +954,20 @@ export function updateShopSettings(uid: string, updates: ShopSettingsInput): voi
   const webPriceTier = u.webPriceTier === 'wholesale' || u.webPriceTier === 'mrp' || u.webPriceTier === 'retail'
     ? u.webPriceTier
     : current.webPriceTier;
+  const customDomain = u.customDomain === undefined
+    ? (current.customDomain ?? '')
+    : String(u.customDomain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '').slice(0, 120);
+  const fiscalYearStartMonth = u.fiscalYearStartMonth === undefined
+    ? (current.fiscalYearStartMonth ?? 4)
+    : Math.min(12, Math.max(1, Math.round(Number(u.fiscalYearStartMonth) || 4)));
 
   runOwned(
     `UPDATE shops SET shop_name = ?, currency = 'NPR', tax_rate = ?, pan = ?, vat_registered = ?,
-       address = ?, vat_return_frequency = ?, price_includes_vat = ?, invoice_prefix = ?, store_enabled = ?, store_slug = ?, frontpage_draft_json = ?, phone = ?, web_price_tier = ?, updated_at = ?
+       address = ?, vat_return_frequency = ?, price_includes_vat = ?, invoice_prefix = ?, store_enabled = ?, store_slug = ?, custom_domain = ?, fiscal_year_start_month = ?, frontpage_draft_json = ?, phone = ?, web_price_tier = ?, updated_at = ?
      WHERE owner_id = ?`,
     [
       shopName, taxRate, pan, vatRegistered ? 1 : 0, address, vatReturnFrequency,
-      priceIncludesVat ? 1 : 0, invoicePrefix, storeEnabled ? 1 : 0, storeSlug, frontpageJson, phone, webPriceTier, nowIso(), uid,
+      priceIncludesVat ? 1 : 0, invoicePrefix, storeEnabled ? 1 : 0, storeSlug, customDomain, fiscalYearStartMonth, frontpageJson, phone, webPriceTier, nowIso(), uid,
     ],
     'Shop profile not found.'
   );

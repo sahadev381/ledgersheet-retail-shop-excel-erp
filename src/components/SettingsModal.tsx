@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { X, FileDown } from 'lucide-react';
+import { X, FileDown, Building2, Landmark, CalendarRange, Store, Users, Printer, Database } from 'lucide-react';
 import {
   PAN_PATTERN,
   ShopProfile,
@@ -37,6 +37,8 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   const [storeEnabled, setStoreEnabled] = useState(profile.storeEnabled ?? false);
   const [storeSlug, setStoreSlug] = useState(profile.storeSlug ?? '');
   const [shopPhone, setShopPhone] = useState(profile.phone ?? '');
+  const [customDomain, setCustomDomain] = useState(profile.customDomain ?? '');
+  const [activeTab, setActiveTab] = useState<'general' | 'fiscal' | 'store' | 'staff' | 'printing' | 'data'>('general');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [staff, setStaff] = useState<StaffMember[]>([]);
@@ -112,6 +114,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
         storeEnabled,
         storeSlug: storeSlug.trim().toLowerCase(),
         phone: shopPhone.trim(),
+        customDomain: customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, ''),
       });
       onClose();
     } catch (err) {
@@ -122,15 +125,40 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg overflow-hidden shadow-xl max-h-[92vh] flex flex-col">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <h2 className="text-sm font-semibold text-slate-900">Workbook &amp; Tax Settings</h2>
-          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700 rounded">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-2 sm:p-4 overflow-auto">
+      <div className="ls-modal-safe bg-white border border-slate-200 rounded-lg w-full max-w-5xl overflow-hidden shadow-xl max-h-[94dvh] flex flex-col">
+        <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Settings &amp; Configuration</h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">Fiscal year auto works even before manual setup.</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close settings" className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-auto text-xs">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden text-xs">
+          <aside className="no-print sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-slate-200 bg-slate-50/70 p-2 sm:p-3 overflow-x-auto sm:overflow-y-auto">
+            <nav className="flex sm:flex-col gap-1 min-w-max sm:min-w-0" aria-label="Settings sections">
+              {([
+                ['general', Building2, 'General'],
+                ['fiscal', CalendarRange, 'Fiscal & VAT'],
+                ['store', Store, 'Store & Domains'],
+                ['staff', Users, 'Staff & Roles'],
+                ['printing', Printer, 'Invoice & Print'],
+                ['data', Database, 'Data & Backup'],
+              ] as const).map(([id, Icon, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`w-auto sm:w-full px-3 py-2 rounded-md flex items-center gap-2 text-left font-medium whitespace-nowrap ${activeTab === id ? 'bg-[#e8f4ed] text-[#0d6835]' : 'text-slate-600 hover:bg-slate-100'}`}
+                >
+                  <Icon className="w-3.5 h-3.5" /> {label}
+                </button>
+              ))}
+            </nav>
+          </aside>
+          <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-5 space-y-4">
           <div>
             <label className="block font-medium text-slate-700 mb-1">Shop Name</label>
             <input
@@ -200,6 +228,30 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
             />
           </div>
 
+          {(activeTab === 'fiscal' || activeTab === 'general') && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <span>
+                  <span className="block font-semibold text-slate-800">Nepal Fiscal Year</span>
+                  <span className="block text-[11px] text-slate-500 mt-0.5">Default: Shrawan–Ashad · no setup required.</span>
+                </span>
+                <span className="px-2 py-1 rounded-md bg-white border border-slate-200 font-mono text-slate-700">Auto</span>
+              </div>
+              <p className="text-[11.5px] text-slate-600">Document numbers are auto-numbered per FY (INV-2083-0001). Reports also use current/previous FY automatically.</p>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="bg-white border border-slate-200 rounded-md px-3 py-2">
+                  <p className="text-[10px] text-slate-500">Start month</p>
+                  <p className="font-semibold text-slate-800">Shrawan (BS 4)</p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-md px-3 py-2">
+                  <p className="text-[10px] text-slate-500">End month</p>
+                  <p className="font-semibold text-slate-800">Ashad (BS 3)</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'fiscal' && (
           <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-3">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
@@ -265,7 +317,9 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
               </>
             )}
           </div>
+          )}
 
+          {(activeTab === 'store' || activeTab === 'general') && (
           <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
@@ -297,9 +351,22 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
               </div>
               <p className="text-[10.5px] text-slate-500 mt-1">3–30 characters: lowercase letters, numbers, dashes. Unique across shops.</p>
             </div>
+            <div className="pt-3 mt-3 border-t border-slate-200">
+              <label className="block font-medium text-slate-700 mb-1">Custom Store Domain</label>
+              <input
+                type="text"
+                maxLength={120}
+                placeholder="store.example.com"
+                value={customDomain}
+                onChange={(e) => setCustomDomain(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
+              />
+              <p className="text-[10.5px] text-slate-500 mt-1">DNS: CNAME this domain to the LedgerSheet deployment domain, then SSL will be issued by the host.</p>
+            </div>
           </div>
+          )}
 
-          {canSeeStaff && (
+          {(activeTab === 'staff' || activeTab === 'general') && canSeeStaff && (
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
               <p className="font-semibold text-slate-800">Staff Accounts</p>
               <p className="text-[11px] text-slate-500">
@@ -356,8 +423,9 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
             </div>
           )}
 
+          {(activeTab === 'data' || activeTab === 'general') && (
           <div className="pt-3 border-t border-slate-200">
-            <p className="font-medium text-slate-700 mb-2">Excel Import Templates</p>
+            <p className="font-medium text-slate-700 mb-2">Excel Import Templates &amp; Data Tools</p>
             <div className="grid grid-cols-3 gap-2">
               {(['inventory', 'sales', 'expenses'] as const).map((tpl) => (
                 <button
@@ -372,6 +440,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
               ))}
             </div>
           </div>
+          )}
 
           {error && (
             <p className="text-[11.5px] text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</p>
@@ -392,6 +461,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
             >
               {saving ? 'Saving...' : 'Save Settings'}
             </button>
+          </div>
           </div>
         </form>
       </div>

@@ -801,6 +801,8 @@ addColumnIfMissing('suppliers', 'is_vat_registered', 'INTEGER NOT NULL DEFAULT 0
 
 addColumnIfMissing('shops', 'store_enabled', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('shops', 'store_slug', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shops', 'custom_domain', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shops', 'fiscal_year_start_month', 'INTEGER NOT NULL DEFAULT 4');
 addColumnIfMissing('shops', 'frontpage_json', "TEXT NOT NULL DEFAULT '{}'");
 addColumnIfMissing('shops', 'frontpage_draft_json', "TEXT NOT NULL DEFAULT '{}'");
 addColumnIfMissing('products', 'is_featured', 'INTEGER NOT NULL DEFAULT 0');

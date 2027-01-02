@@ -315,6 +315,8 @@ export interface ShopProfile {
   storeEnabled: boolean;
   /** Custom storefront slug (/shop?shop=<slug>); empty = fall back to username. */
   storeSlug: string;
+  customDomain?: string;
+  fiscalYearStartMonth?: number;
   planStatus: 'trial' | 'active' | 'cancelled';
   phone: string;
   webPriceTier: WebPriceTier;
@@ -341,6 +343,8 @@ export interface ShopSettingsInput {
   storeEnabled?: boolean;
   frontpage?: Partial<FrontpageConfig>;
   storeSlug?: string;
+  customDomain?: string;
+  fiscalYearStartMonth?: number;
   phone?: string;
   webPriceTier?: WebPriceTier;
 }
