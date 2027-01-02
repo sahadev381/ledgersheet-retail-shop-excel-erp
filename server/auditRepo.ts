@@ -117,6 +117,41 @@ export function revertAuditEntry(uid: string, auditId: string): AuditLogEntry {
         reorderLevel, taxTreatment, vatRate, imageUrl, wholesalePrice, mrpPrice, showOnline,
         isFeatured, createdAt, nowIso()
       );
+    } else if (row.entity_type === 'supplier') {
+      const id = String(before.id);
+      db.prepare(`INSERT INTO suppliers (
+        id, owner_id, name, contact_person, phone, email, pan, address, is_vat_registered,
+        lead_time_days, balance_owed, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(owner_id, id) DO UPDATE SET
+        name=excluded.name, contact_person=excluded.contact_person, phone=excluded.phone,
+        email=excluded.email, pan=excluded.pan, address=excluded.address,
+        is_vat_registered=excluded.is_vat_registered, lead_time_days=excluded.lead_time_days,
+        balance_owed=excluded.balance_owed, notes=excluded.notes, updated_at=excluded.updated_at`).run(
+        id, uid,
+        String(before.name ?? ''), String(before.contactPerson ?? before.contact_person ?? ''),
+        String(before.phone ?? ''), String(before.email ?? ''), String(before.pan ?? ''),
+        String(before.address ?? ''), (before.isVatRegistered ?? before.is_vat_registered) ? 1 : 0,
+        Number(before.leadTimeDays ?? before.lead_time_days) || 0,
+        Number(before.balanceOwed ?? before.balance_owed) || 0,
+        String(before.notes ?? ''), String(before.createdAt ?? before.created_at ?? nowIso()), nowIso()
+      );
+    } else if (row.entity_type === 'customer') {
+      const id = String(before.id);
+      db.prepare(`INSERT INTO customers (
+        id, owner_id, name, phone, email, pan, address, is_vat_registered, balance_due, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(owner_id, id) DO UPDATE SET
+        name=excluded.name, phone=excluded.phone, email=excluded.email, pan=excluded.pan,
+        address=excluded.address, is_vat_registered=excluded.is_vat_registered,
+        balance_due=excluded.balance_due, notes=excluded.notes, updated_at=excluded.updated_at`).run(
+        id, uid,
+        String(before.name ?? ''), String(before.phone ?? ''), String(before.email ?? ''),
+        String(before.pan ?? ''), String(before.address ?? ''),
+        (before.isVatRegistered ?? before.is_vat_registered) ? 1 : 0,
+        Number(before.balanceDue ?? before.balance_due) || 0,
+        String(before.notes ?? ''), String(before.createdAt ?? before.created_at ?? nowIso()), nowIso()
+      );
     } else {
       throw new HttpError(409, `Revert is not implemented for ${row.entity_type}.`);
     }

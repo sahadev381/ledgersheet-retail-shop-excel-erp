@@ -14,6 +14,12 @@ const ACTION_LABELS: Record<AuditAction, { ne: string; en: string; tone: string 
   BULK_IMPORT: { ne: 'थोक आयात', en: 'Bulk Import', tone: 'text-[#107c41]' },
   SETTINGS_UPDATE: { ne: 'सेटिङ परिवर्तन', en: 'Settings Update', tone: 'text-slate-700' },
   ROLE_UNLOCK: { ne: 'रोल अनलक', en: 'Role Unlock', tone: 'text-slate-700' },
+  DELETE_PRODUCT: { ne: 'सामान मेटियो', en: 'Delete Product', tone: 'text-red-700' },
+  UPDATE_PRODUCT: { ne: 'सामान परिवर्तन', en: 'Update Product', tone: 'text-slate-700' },
+  DELETE_SUPPLIER: { ne: 'आपूर्तिकर्ता मेटियो', en: 'Delete Supplier', tone: 'text-red-700' },
+  DELETE_CUSTOMER: { ne: 'ग्राहक मेटियो', en: 'Delete Customer', tone: 'text-red-700' },
+  UPDATE_SUPPLIER: { ne: 'आपूर्तिकर्ता परिवर्तन', en: 'Update Supplier', tone: 'text-slate-700' },
+  UPDATE_CUSTOMER: { ne: 'ग्राहक परिवर्तन', en: 'Update Customer', tone: 'text-slate-700' },
 };
 
 interface AuditLogModalProps {

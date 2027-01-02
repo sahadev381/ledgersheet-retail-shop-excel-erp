@@ -795,6 +795,9 @@ try {
     eq(s.accounts.length, 34, 'fresh shop gets seeded chart of accounts (34 accounts)');
     eq(s.journalCount, 0, 'fresh shop has no journal entries');
     eq(s.inventoryValue, 0, 'fresh shop inventory value 0');
+    r = await c3.call('GET', '/api/accounting/reconcile/voucher?voucher=INV');
+    eq(r.status, 200, 'voucher reconciliation search 200');
+    ok(Array.isArray(r.data.sales) && Array.isArray(r.data.purchases) && Array.isArray(r.data.payments) && Array.isArray(r.data.journals), 'voucher reconciliation returns match arrays');
     r = await c3.call('GET', '/api/accounting/accounts');
     eq(r.status, 200, 'accounts endpoint 200');
     eq(r.data.length, 34, 'accounts endpoint returns chart of accounts');

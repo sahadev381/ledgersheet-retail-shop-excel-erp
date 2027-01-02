@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { X, FileDown, Building2, Landmark, CalendarRange, Store, Users, Printer, Database, PlugZap } from 'lucide-react';
+import { X, FileDown, Building2, Landmark, CalendarRange, Store, Users, Printer, Database, PlugZap, History } from 'lucide-react';
 import {
   PAN_PATTERN,
   ShopProfile,
@@ -39,7 +39,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   const [storeSlug, setStoreSlug] = useState(profile.storeSlug ?? '');
   const [shopPhone, setShopPhone] = useState(profile.phone ?? '');
   const [customDomain, setCustomDomain] = useState(profile.customDomain ?? '');
-  const [activeTab, setActiveTab] = useState<'general' | 'fiscal' | 'store' | 'staff' | 'printing' | 'integrations' | 'data'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'fiscal' | 'store' | 'staff' | 'printing' | 'integrations' | 'audit' | 'data'>('general');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [staff, setStaff] = useState<StaffMember[]>([]);
@@ -48,6 +48,9 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   const [backups, setBackups] = useState<Array<{ name: string; size: number; modifiedAt: string }>>([]);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState('');
+  const [auditLogs, setAuditLogs] = useState<Array<{ id: string; action: string; summary: string; refNo: string; actorRole: string; date: string; reversible: boolean; revertedAt: string }>>([]);
+  const [voucherSearch, setVoucherSearch] = useState('');
+  const [reconcileResult, setReconcileResult] = useState<any>(null);
   const [integration, setIntegration] = useState({
     ekmessageApiKey: '', ekmessageSenderId: '', ekmessageWhatsapp: false,
     emailProvider: 'none', smtpHost: '', smtpPort: '587', smtpUsername: '', smtpPassword: '', smtpFromName: '', smtpFromEmail: '',
@@ -68,6 +71,12 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   }, [loadStaff]);
 
   useEffect(() => {
+    if (activeTab === 'audit') {
+      void apiRequest<typeof auditLogs>('/audit-log')
+        .then(setAuditLogs)
+        .catch((err) => setError(err instanceof Error ? `Audit log failed: ${err.message}` : 'Audit log failed.'));
+      return;
+    }
     if (activeTab !== 'data') {
       if (activeTab === 'integrations') {
         void apiRequest<typeof integration>('/integrations')
@@ -197,6 +206,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
                 ['staff', Users, 'Staff & Roles'],
                 ['printing', Printer, 'Invoice & Print'],
                 ['integrations', PlugZap, 'Integrations'],
+                ['audit', History, 'Audit & Activity'],
                 ['data', Database, 'Data & Backup'],
               ] as const).map(([id, Icon, label]) => (
                 <button
@@ -489,6 +499,39 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
                       {staffBusy ? 'Adding…' : 'Add Staff'}
                     </button>
                   </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'audit' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div><p className="font-semibold text-slate-800">Activity &amp; Delete Log</p><p className="text-[11.5px] text-slate-500 mt-0.5">Every reversible delete/change has actor, time, before/after snapshot.</p></div>
+                <button type="button" onClick={() => void apiRequest<typeof auditLogs>('/audit-log').then(setAuditLogs)} className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-md">Refresh</button>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                <p className="font-semibold text-slate-800">Voucher / Bill Reconciliation</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Invoice, PO, receipt/payment reference या voucher number बाट सबै हिसाब खोज्नुहोस्।</p>
+                <div className="mt-2 flex gap-2">
+                  <input value={voucherSearch} onChange={(e) => setVoucherSearch(e.target.value)} placeholder="e.g. INV130 / PUR28 / REC20" className="flex-1 px-3 py-2 border border-slate-200 rounded-md font-mono text-xs" />
+                  <button type="button" onClick={async () => { if(!voucherSearch.trim()) return; try { setReconcileResult(await apiRequest(`/accounting/reconcile/voucher?voucher=${encodeURIComponent(voucherSearch.trim())}`)); } catch(e){ setError(e instanceof Error?e.message:'Reconcile search failed'); } }} className="px-3 py-2 text-xs font-semibold text-white bg-[#107c41] rounded-md">Search</button>
+                </div>
+                {reconcileResult && <div className="mt-3 text-[11.5px] text-slate-600"><b>{reconcileResult.matchCount}</b> matches · Sales {reconcileResult.sales?.length ?? 0} · Purchases {reconcileResult.purchases?.length ?? 0} · Payments {reconcileResult.payments?.length ?? 0} · Journals {reconcileResult.journals?.length ?? 0}</div>}
+              </div>
+
+              {auditLogs.length === 0 ? <div className="rounded-md border border-slate-200 bg-slate-50 p-5 text-xs text-slate-500">No audit events yet.</div> : (
+                <div className="rounded-md border border-slate-200 overflow-hidden">
+                  {auditLogs.slice(0,100).map((log) => (
+                    <div key={log.id} className="flex flex-wrap items-center gap-2 px-3 py-2 border-b last:border-b-0 border-slate-100 bg-white">
+                      <span className="font-mono text-[10.5px] text-slate-400">{log.date}</span>
+                      <span className="text-xs font-semibold text-slate-800">{log.action}</span>
+                      <span className="min-w-0 flex-1 text-xs text-slate-600 truncate">{log.summary}</span>
+                      {log.reversible && !log.revertedAt ? (
+                        <button type="button" onClick={async () => { if(!window.confirm('Revert this action?')) return; try{await apiRequest(`/audit-log/${encodeURIComponent(log.id)}/revert`,{method:'POST',body:{}}); window.location.reload();}catch(e){setError(e instanceof Error?e.message:'Revert failed');}}} className="px-2 py-1 text-[11px] font-semibold text-[#107c41] border border-slate-200 rounded-md">Revert</button>
+                      ) : log.revertedAt ? <span className="text-[10.5px] text-slate-400">Reverted</span> : null}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

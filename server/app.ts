@@ -734,8 +734,16 @@ export function createApp(): express.Express {
     res.json({ ok: true });
   });
   app.delete('/api/customers/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
-    deleteCustomer(authUser(req).uid, req.params.id);
-    res.json({ ok: true });
+    const user = authUser(req);
+    const before = db.prepare('SELECT * FROM customers WHERE owner_id=? AND id=?').get(user.uid, req.params.id) as Record<string, unknown> | undefined;
+    if (!before) throw new HttpError(404, 'Customer not found.');
+    deleteCustomer(user.uid, req.params.id);
+    const auditId = recordAudit(user.uid, {
+      action: 'DELETE_CUSTOMER', entityType: 'customer', refNo: String(before.name ?? ''),
+      summary: `Deleted customer ${String(before.name ?? req.params.id)}`, actorRole: user.role,
+      beforeData: before, afterData: {}, reversible: true,
+    });
+    res.json({ ok: true, auditId });
   });
 
   // Suppliers
@@ -747,8 +755,21 @@ export function createApp(): express.Express {
     res.json({ ok: true });
   });
   app.delete('/api/suppliers/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
-    deleteSupplier(authUser(req).uid, req.params.id);
-    res.json({ ok: true });
+    const user = authUser(req);
+    const before = db.prepare('SELECT * FROM suppliers WHERE owner_id=? AND id=?').get(user.uid, req.params.id) as Record<string, unknown> | undefined;
+    if (!before) throw new HttpError(404, 'Supplier not found.');
+    deleteSupplier(user.uid, req.params.id);
+    const auditId = recordAudit(user.uid, {
+      action: 'DELETE_SUPPLIER', entityType: 'supplier', refNo: String(before.name ?? ''),
+      summary: `Deleted supplier ${String(before.name ?? req.params.id)}`, actorRole: user.role,
+      beforeData: {
+        id: before.id, name: before.name, contactPerson: before.contact_person, phone: before.phone,
+        email: before.email, pan: before.pan, address: before.address,
+        isVatRegistered: Boolean(before.is_vat_registered), leadTimeDays: before.lead_time_days,
+        balanceOwed: before.balance_owed, notes: before.notes, createdAt: before.created_at,
+      }, afterData: {}, reversible: true,
+    });
+    res.json({ ok: true, auditId });
   });
 
   // Formula scratchpad cells
@@ -1130,6 +1151,26 @@ export function createApp(): express.Express {
 
   app.post('/api/accounting/tax-payments', (req: Request, res: Response) => {
     res.status(201).json(recordTaxPayment(authUser(req).uid, req.body ?? {}));
+  });
+
+  // Voucher/account reconciliation search. Finds the same voucher number across
+  // sales, purchases, receipts/payments, and journal entries — read-only.
+  app.get('/api/accounting/reconcile/voucher', (req: Request, res: Response) => {
+    const uid = authUser(req).uid;
+    const voucher = String(req.query.voucher ?? '').trim().slice(0, 80);
+    if (!voucher) throw new HttpError(400, 'Enter a voucher or invoice number.');
+    const like = `%${voucher}%`;
+    const sales = db.prepare(`SELECT id, invoice_no AS voucher_no, date, customer_name AS party, total_amount AS amount, status, paid_amount, due_amount
+      FROM sales WHERE owner_id=? AND (invoice_no LIKE ? OR id LIKE ?) ORDER BY date DESC LIMIT 100`).all(uid, like, like);
+    const purchases = db.prepare(`SELECT id, po_no AS voucher_no, date, supplier_name AS party, total_cost AS amount, status, payment_status, paid_amount, due_amount
+      FROM purchases WHERE owner_id=? AND (po_no LIKE ? OR supplier_invoice_no LIKE ? OR id LIKE ?) ORDER BY date DESC LIMIT 100`).all(uid, like, like, like);
+    const payments = db.prepare(`SELECT id, source_id, kind, date_ad AS date, date_bs, amount, mode, reference
+      FROM payments WHERE owner_id=? AND (reference LIKE ? OR source_id LIKE ? OR id LIKE ?) ORDER BY date_ad DESC LIMIT 100`).all(uid, like, like, like);
+    const journals = db.prepare(`SELECT id, voucher_no, date_ad AS date, entry_type, source_type, source_id, narration
+      FROM journal_entries WHERE owner_id=? AND (voucher_no LIKE ? OR source_id LIKE ? OR narration LIKE ?) ORDER BY date_ad DESC LIMIT 100`).all(uid, like, like, like);
+    res.json({ voucher, sales, purchases, payments, journals,
+      matchCount: (sales as unknown[]).length + (purchases as unknown[]).length + (payments as unknown[]).length + (journals as unknown[]).length,
+    });
   });
 
   // Unknown API routes
