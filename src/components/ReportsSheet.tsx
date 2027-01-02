@@ -7,6 +7,7 @@ import {
   fetchProfitLoss,
   fetchTdsRegister,
   fetchBalanceSheet,
+  fetchCashFlow,
   fetchTrialBalance,
   fetchVatReturn,
 } from '../lib/erpService';
@@ -22,12 +23,13 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
   { id: 'trial', label: 'Trial Balance' },
   { id: 'balance', label: 'Balance Sheet' },
+  { id: 'cashflow', label: 'Cash Flow' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -77,6 +79,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [tds, setTds] = useState<any>(null);
   const [trialBalance, setTrialBalance] = useState<TrialBalanceReport | null>(null);
   const [balanceSheet, setBalanceSheet] = useState<BalanceSheetReport | null>(null);
+  const [cashFlow, setCashFlow] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -104,6 +107,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       if (tab === 'pl') setPl(await fetchProfitLoss({ from, to }));
       else if (tab === 'trial') setTrialBalance(await fetchTrialBalance(to));
       else if (tab === 'balance') setBalanceSheet(await fetchBalanceSheet(to));
+      else if (tab === 'cashflow') setCashFlow(await fetchCashFlow({ from, to }));
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -164,6 +168,20 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ['Equity', '', 'Total Equity', balanceSheet.totalEquity],
         ['', '', 'Total Liabilities & Equity', balanceSheet.totalLiabilitiesAndEquity],
         ['', '', 'Balanced', balanceSheet.balanced ? 'Yes' : 'No'],
+      ], 'xlsx');
+    } else if (tab === 'cashflow' && cashFlow) {
+      exportSheetFile('Cash Flow', ['Section', 'Item', 'Amount'], [
+        ['Operating', 'Net Profit', cashFlow.operating.netProfit],
+        ['Operating', 'Depreciation', cashFlow.operating.depreciation],
+        ...cashFlow.operating.workingCapital.map((r: any) => ['Operating', r.label, r.amount]),
+        ['Operating', 'Net Cash from Operations', cashFlow.operating.total],
+        ...cashFlow.investing.map((r: any) => ['Investing', r.label, r.amount]),
+        ['Investing', 'Net Cash from Investing', cashFlow.investingTotal],
+        ...cashFlow.financing.map((r: any) => ['Financing', r.label, r.amount]),
+        ['Financing', 'Net Cash from Financing', cashFlow.financingTotal],
+        ['', 'Opening Cash & Bank', cashFlow.openingCash],
+        ['', 'Closing Cash & Bank', cashFlow.closingCash],
+        ['', 'Net Change', cashFlow.netCashChange],
       ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -340,6 +358,36 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                   <div className="border-t border-slate-100 mt-2 pt-2 flex justify-between text-xs font-bold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'cashflow' && cashFlow && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Opening Cash & Bank" value={money(cashFlow.openingCash)} />
+              <MetricCard label="Operating Cash" value={money(cashFlow.operating.total)} tone={cashFlow.operating.total >= 0 ? 'text-emerald-700' : 'text-red-600'} />
+              <MetricCard label="Net Change" value={money(cashFlow.netCashChange)} tone={cashFlow.netCashChange >= 0 ? 'text-[#107c41]' : 'text-red-600'} />
+              <MetricCard label="Closing Cash & Bank" value={money(cashFlow.closingCash)} />
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Operating Activities</h3>
+                <div className="flex justify-between text-xs py-1"><span className="text-slate-600">Net Profit</span><span className="tabular-nums font-medium">{money(cashFlow.operating.netProfit)}</span></div>
+                <div className="flex justify-between text-xs py-1"><span className="text-slate-600">Depreciation</span><span className="tabular-nums font-medium">{money(cashFlow.operating.depreciation)}</span></div>
+                {cashFlow.operating.workingCapital.map((r:any) => <div key={r.label} className="flex justify-between text-xs py-1 gap-3"><span className="text-slate-600 truncate">{r.label}</span><span className="tabular-nums font-medium shrink-0">{money(r.amount)}</span></div>)}
+                <div className="border-t border-slate-100 mt-2 pt-2 flex justify-between text-xs font-bold"><span>Operating Total</span><span className="tabular-nums">{money(cashFlow.operating.total)}</span></div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Investing Activities</h3>
+                {cashFlow.investing.map((r:any) => <div key={r.label} className="flex justify-between text-xs py-1 gap-3"><span className="text-slate-600 truncate">{r.label}</span><span className="tabular-nums font-medium shrink-0">{money(r.amount)}</span></div>)}
+                <div className="border-t border-slate-100 mt-2 pt-2 flex justify-between text-xs font-bold"><span>Investing Total</span><span className="tabular-nums">{money(cashFlow.investingTotal)}</span></div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Financing Activities</h3>
+                {cashFlow.financing.map((r:any) => <div key={r.label} className="flex justify-between text-xs py-1 gap-3"><span className="text-slate-600 truncate">{r.label}</span><span className="tabular-nums font-medium shrink-0">{money(r.amount)}</span></div>)}
+                <div className="border-t border-slate-100 mt-2 pt-2 flex justify-between text-xs font-bold"><span>Financing Total</span><span className="tabular-nums">{money(cashFlow.financingTotal)}</span></div>
+              </div>
             </div>
           </div>
         )}

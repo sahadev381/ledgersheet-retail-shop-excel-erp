@@ -1070,6 +1070,11 @@ try {
     eq(r.data.currentEarnings, 190, 'balance sheet current earnings = net profit 190');
     eq(r.data.totalLiabilities, 597.5, 'balance sheet total liabilities 597.50 (VAT 97.50 + AP 500)');
     eq(r.data.totalEquity, 1690, 'balance sheet total equity 1690 (capital 1500 + earnings 190)');
+    r = await c3.call('GET', `/api/accounting/cash-flow?from=${today}&to=${today}`);
+    eq(r.status, 200, 'cash flow endpoint 200');
+    eq(r.data.balanced, true, 'cash flow ties opening to closing cash');
+    eq(r.data.openingCash, 0, 'cash flow opening cash before period');
+    ok(Math.abs(r.data.closingCash - r.data.netCashChange) < 0.005, 'cash flow net change arithmetic');
 
     // Deleting a sale purges its journals and stock moves -> trial balance restored
     const beforeDelete = await summaryOf(c3);

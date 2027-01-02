@@ -560,6 +560,94 @@ export function getBalanceSheetReport(
   };
 }
 
+export function getCashFlowReport(
+  uid: string,
+  filter: { from?: string | null; to?: string | null } = {}
+) {
+  ensureLedgerReady(uid);
+  const to = filter.to ?? todayIso();
+  const from = filter.from ?? fiscalYearStartAd(to) ?? to;
+  const dayBefore = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    if (!Number.isFinite(d.getTime())) return iso;
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0, 10);
+  };
+  const openingAsOf = dayBefore(from);
+
+  const balanceAt = (systemKeys: string[], asOf: string, before = false): number => {
+    if (!systemKeys.length) return 0;
+    const placeholders = systemKeys.map(() => '?').join(',');
+    const row = db.prepare(
+      `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS bal
+       FROM journal_lines jl
+       JOIN journal_entries je ON je.owner_id = jl.owner_id AND je.id = jl.entry_id
+       JOIN accounts a ON a.owner_id = jl.owner_id AND a.id = jl.account_id
+       WHERE jl.owner_id = ? AND a.system_key IN (${placeholders}) AND je.date_ad ${before ? '<' : '<='} ?`
+    ).get(uid, ...systemKeys, asOf) as { bal: number };
+    return round2(Number(row.bal) || 0);
+  };
+  const change = (keys: string[]) => round2(balanceAt(keys, to) - balanceAt(keys, openingAsOf, true));
+
+  const pl = getProfitLossReport(uid, { from, to });
+  const depreciationRow = db.prepare(
+    `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS amt
+     FROM journal_lines jl JOIN journal_entries je ON je.owner_id = jl.owner_id AND je.id = jl.entry_id
+     JOIN accounts a ON a.owner_id = jl.owner_id AND a.id = jl.account_id
+     WHERE jl.owner_id = ? AND a.system_key = 'exp_depreciation' AND je.date_ad >= ? AND je.date_ad <= ?`
+  ).get(uid, from, to) as { amt: number };
+  const depreciation = round2(Number(depreciationRow.amt) || 0);
+
+  const cashKeys = ['cash', 'bank', 'card_clearing', 'wallet_clearing'];
+  const openingCash = balanceAt(cashKeys, openingAsOf, true);
+  const closingCash = balanceAt(cashKeys, to);
+  const netCashChange = round2(closingCash - openingCash);
+
+  const workingCapital = [
+    { label: 'Accounts receivable', amount: round2(-change(['ar'])) },
+    { label: 'Inventory', amount: round2(-change(['inventory'])) },
+    { label: 'Input VAT receivable', amount: round2(-change(['input_vat'])) },
+    { label: 'TDS receivable', amount: round2(-change(['tds_receivable'])) },
+    { label: 'Accounts payable', amount: change(['ap']) },
+    { label: 'Output VAT payable', amount: change(['output_vat']) },
+    { label: 'TDS payable', amount: change(['tds_payable']) },
+    { label: 'Accrued expenses', amount: change(['accrued_expenses']) },
+  ];
+  const operating = round2(pl.netProfit + depreciation + workingCapital.reduce((s, r) => s + r.amount, 0));
+
+  const fixedAssetChange = change(['fixed_assets']);
+  const investing = round2(-fixedAssetChange);
+  const financing = round2(change(['loans']) + change(['capital']) + balanceAt(['drawings'], to) * -1 - balanceAt(['drawings'], openingAsOf, true) * -1);
+  const other = round2(netCashChange - operating - investing - financing);
+
+  return {
+    from,
+    to,
+    fiscalYear: fiscalYearOf(from),
+    openingCash,
+    closingCash,
+    netCashChange,
+    operating: {
+      netProfit: pl.netProfit,
+      depreciation,
+      workingCapital,
+      total: operating,
+    },
+    investing: [
+      { label: 'Fixed assets purchased / (sold)', amount: investing },
+      ...(Math.abs(other) > 0.005 ? [{ label: 'Other investing/financing adjustments', amount: other }] : []),
+    ],
+    investingTotal: round2(investing + other),
+    financing: [
+      { label: 'Loans', amount: change(['loans']) },
+      { label: "Owner's capital", amount: change(['capital']) },
+      { label: 'Drawings', amount: round2(-change(['drawings'])) },
+    ],
+    financingTotal: financing,
+    balanced: Math.abs(round2(operating + investing + other + financing) - netCashChange) <= 0.005,
+  };
+}
+
 // ---- AR / AP aging ----
 
 export function getAgingReport(

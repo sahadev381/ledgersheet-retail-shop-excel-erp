@@ -103,6 +103,7 @@ import {
   getAgingReport,
   getBalanceSheetReport,
   getCashBookReport,
+  getCashFlowReport,
   getJournalEntry,
   getJournalReport,
   getLedgerReport,
@@ -1039,6 +1040,13 @@ export function createApp(): express.Express {
 
   app.get('/api/accounting/balance-sheet', (req: Request, res: Response) => {
     res.json(getBalanceSheetReport(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.get('/api/accounting/cash-flow', (req: Request, res: Response) => {
+    res.json(getCashFlowReport(authUser(req).uid, {
+      from: queryDate(req.query.from, 'from'),
+      to: queryDate(req.query.to, 'to'),
+    }));
   });
 
   app.get('/api/accounting/cash-book', (req: Request, res: Response) => {

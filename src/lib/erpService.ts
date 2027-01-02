@@ -499,6 +499,10 @@ export function fetchBalanceSheet(asOf?: string | null): Promise<BalanceSheetRep
   return apiRequest<BalanceSheetReport>(`/accounting/balance-sheet${buildQuery({ asOf })}`);
 }
 
+export function fetchCashFlow(filter: DateRangeFilter = {}): Promise<any> {
+  return apiRequest(`/accounting/cash-flow${buildQuery({ ...filter })}`);
+}
+
 export function fetchCashBook(
   filter: DateRangeFilter & { accountId?: string | null } = {}
 ): Promise<CashBookReport> {
