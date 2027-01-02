@@ -41,7 +41,13 @@ export interface RecurringInput {
 
 function rowToRecurring(row: RecurringRow): RecurringInvoice {
   let items: RecurringItem[] = [];
-  try { items = JSON.parse(row.items_json || '[]'); } catch { items = []; }
+  try {
+    const parsed = JSON.parse(row.items_json || '[]');
+    if (!Array.isArray(parsed)) throw new Error('items_json is not an array');
+    items = parsed;
+  } catch (err) {
+    throw new HttpError(500, `Recurring template ${row.template_name} has invalid saved items. Restore or re-save it.`);
+  }
   return {
     id: row.id,
     ownerId: row.owner_id,

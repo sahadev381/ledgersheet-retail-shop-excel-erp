@@ -568,6 +568,10 @@ export function NewSaleModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!safeBsDate(date)) {
+      setError('Invalid sale date. Choose a valid AD date supported by the Nepali calendar.');
+      return;
+    }
     const cleanPan = cleanPanInput(buyerPan);
     if (cleanPan && !PAN_PATTERN.test(cleanPan)) {
       setError('Buyer PAN must be exactly 9 digits (leave blank if not provided).');

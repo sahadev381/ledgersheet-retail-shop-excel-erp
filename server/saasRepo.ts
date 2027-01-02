@@ -345,9 +345,24 @@ export function updateSaasTenant(tenantId: string, patchRaw: UpsertTenantInput):
 export function deleteSaasTenant(tenantId: string): void {
   withTx(() => {
     if (!getTenantRow(tenantId)) throw new HttpError(404, 'Tenant not found.');
+
+    // Delete every owner-scoped table, not only the SaaS/profile rows.
+    // This prevents a deleted tenant's sales, stock, journals, staff, and
+    // integration data from surviving in the shared SQLite database.
+    const tables = db.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    ).all() as unknown as { name: string }[];
+    for (const { name } of tables) {
+      const safeName = name.replace(/[^a-zA-Z0-9_]/g, '');
+      if (!safeName) continue;
+      const columns = db.prepare(`PRAGMA table_info('${safeName}')`).all() as unknown as { name: string }[];
+      if (columns.some((c) => c.name === 'owner_id')) {
+        db.prepare(`DELETE FROM ${safeName} WHERE owner_id = ?`).run(tenantId);
+      }
+    }
+
     db.prepare('DELETE FROM saas_payments WHERE tenant_id = ?').run(tenantId);
     db.prepare('DELETE FROM saas_tenant_overrides WHERE tenant_id = ?').run(tenantId);
-    db.prepare('DELETE FROM shops WHERE owner_id = ?').run(tenantId);
     db.prepare('DELETE FROM shop_members WHERE owner_id = ? OR user_id = ?').run(tenantId, tenantId);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(tenantId);
     db.prepare('DELETE FROM users WHERE id = ?').run(tenantId);

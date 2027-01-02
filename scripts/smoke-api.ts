@@ -1578,6 +1578,7 @@ try {
       const saas2 = makeClient(base);
       r = await saas2.call('POST', '/api/auth/register', { username: 'saasowner2', password: 'secret790', shopName: 'SaaS Shop 2' });
       eq(r.status, 201, 'second SaaS shop registered');
+      const saas2Uid = r.data.user.uid as string;
       r = await saas2.call('PUT', '/api/profile', { storeSlug: 'saas-shop' });
       eq(r.status, 409, 'duplicate store slug rejected');
 
@@ -1638,6 +1639,23 @@ try {
         costPrice: 5, sellPrice: 10, stockQty: 3, reorderLevel: 0, taxTreatment: 'taxable', vatRate: 13,
       });
       eq(r.status, 201, 'reactivated shop can write again');
+
+      // SaaS tenant deletion must remove the tenant and all owner-scoped business data.
+      process.env.LEDGERSHEET_ADMIN_TOKEN = 'test-admin-token';
+      r = await saas2.call('POST', '/api/products', {
+        sku: 'DELETE-ME', name: 'Tenant Delete Product', category: 'Test', unit: 'pcs',
+        costPrice: 2, sellPrice: 4, stockQty: 1, reorderLevel: 0, taxTreatment: 'taxable', vatRate: 13,
+      });
+      eq(r.status, 201, 'tenant-delete precondition product created');
+      const deleteRes = await fetch(`${base}/api/admin/saas/tenants/${saas2Uid}`, {
+        method: 'DELETE', headers: { 'x-admin-token': 'test-admin-token' },
+      });
+      eq(deleteRes.status, 200, 'tenant delete API succeeds');
+      r = await saas2.call('POST', '/api/auth/login', { username: 'saasowner2', password: 'secret790' });
+      eq(r.status, 401, 'deleted tenant login is revoked');
+      r = await saas.call('GET', '/api/profile');
+      eq(r.status, 200, 'deleting another tenant leaves existing tenant intact');
+      delete process.env.LEDGERSHEET_ADMIN_TOKEN;
     }
 
     // ---------- Phase 5d: batches, FIFO-by-expiry consumption, alerts ----------
@@ -1726,6 +1744,16 @@ try {
       const backupPath = runDailyBackup();
       ok(backupPath !== null && fs.existsSync(backupPath), 'daily backup snapshot created');
       eq(runDailyBackup(), backupPath, 'daily backup idempotent within a day');
+
+      // Invalid restore payload must be rejected before the live DB is replaced.
+      process.env.LEDGERSHEET_ADMIN_TOKEN = 'test-admin-token';
+      const invalidRestore = await fetch(`${base}/api/admin/db/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', 'x-admin-token': 'test-admin-token' },
+        body: Buffer.alloc(4096, 'not-a-sqlite-database'),
+      });
+      eq(invalidRestore.status, 400, 'invalid SQLite restore rejected');
+      delete process.env.LEDGERSHEET_ADMIN_TOKEN;
 
       const pur = makeClient(base);
       r = await pur.call('POST', '/api/auth/register', { username: 'purowner', password: 'secret790', shopName: 'Purchase Batch Shop' });

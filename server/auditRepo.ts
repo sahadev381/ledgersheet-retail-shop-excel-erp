@@ -40,15 +40,13 @@ export function recordAudit(uid: string, entry: {
   actorRole?: string;
   amount?: number;
 }): void {
-  try {
-    db.prepare(
-      `INSERT INTO audit_log (id, owner_id, action, entity_type, ref_no, summary, actor_role, amount, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      makeSafeId('aud'), uid, entry.action, entry.entityType, entry.refNo ?? '', entry.summary,
-      entry.actorRole ?? '', entry.amount ?? 0, nowIso()
-    );
-  } catch {
-    // audit logging must never break the main operation
-  }
+  // Audit is part of the control trail; security-sensitive operations must
+  // fail closed if their audit row cannot be persisted.
+  db.prepare(
+    `INSERT INTO audit_log (id, owner_id, action, entity_type, ref_no, summary, actor_role, amount, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    makeSafeId('aud'), uid, entry.action, entry.entityType, entry.refNo ?? '', entry.summary,
+    entry.actorRole ?? '', entry.amount ?? 0, nowIso()
+  );
 }
