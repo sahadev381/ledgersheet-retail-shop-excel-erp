@@ -32,7 +32,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -52,6 +52,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'vatsales', label: 'VAT Sales' },
   { id: 'bikri', label: 'Bikri Khata' },
   { id: 'kharid', label: 'Kharid Khata' },
+  { id: 'anusuchi10', label: 'Anusuchi 10' },
   { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
@@ -123,6 +124,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [vatSales, setVatSales] = useState<any>(null);
   const [bikriSales, setBikriSales] = useState<any>(null);
   const [kharidPurchases, setKharidPurchases] = useState<any>(null);
+  const [anusuchi10, setAnusuchi10] = useState<any>(null);
   const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
@@ -238,6 +240,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       else if (tab === 'vatsales') setVatSales(await fetchSalesRegister({ from, to }));
       else if (tab === 'bikri') setBikriSales(await fetchSalesRegister({ from, to }));
       else if (tab === 'kharid') setKharidPurchases(await fetchPurchaseRegister({ from, to }));
+      else if (tab === 'anusuchi10') setAnusuchi10(await fetchVatReturn(from, to, 'monthly'));
       else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
@@ -388,6 +391,19 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         r.taxTreatment === 'taxable' ? r.vatAmount : 0,
         0, 0, 0, 0,
       ]), 'xlsx');
+    } else if (tab === 'anusuchi10' && anusuchi10) {
+      const s = anusuchi10.sales ?? {};
+      const p = anusuchi10.purchases ?? {};
+      exportSheetFile('Anusuchi 10 VAT Return', ['Section', 'Item', 'Transaction Value', 'Input Credit', 'Output Debit'], [
+        ['1.1', 'Taxable Sales', s.taxableSales ?? 0, '', s.netOutputVat ?? 0],
+        ['1.2', 'Export', s.zeroRatedSales ?? 0, '', ''],
+        ['1.3', 'Exempt Sales', s.exemptSales ?? 0, '', ''],
+        ['2.1', 'Taxable Purchases', p.taxablePurchases ?? 0, p.netInputVat ?? 0, ''],
+        ['2.3', 'Exempt Purchases', 0, '', ''],
+        ['5', 'Debit-Credit', '', '', anusuchi10.netVatBeforeCredit ?? 0],
+        ['6', 'Previous Credit Utilized', '', '', -Math.abs(anusuchi10.carryForward?.creditUtilized ?? 0)],
+        ['7', 'Net VAT Payable', '', '', anusuchi10.netVatPayable ?? 0],
+      ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -1090,6 +1106,50 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                 </tbody>
                 <tfoot><tr className="border-t border-slate-200 font-bold text-xs"><td colSpan={4} className="px-3 py-2">जम्मा</td><td className="px-3 py-2 text-right tabular-nums">{money(kharidPurchases.totals?.grossTotal ?? 0)}</td><td /><td className="px-3 py-2 text-right tabular-nums">{money(kharidPurchases.totals?.taxablePurchases ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">{money(kharidPurchases.totals?.inputVatEligible ?? 0)}</td><td className="px-3 py-2 text-right tabular-nums">0.00</td></tr></tfoot>
               </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'anusuchi10' && anusuchi10 && (
+          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 max-w-4xl">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <p className="text-[11px] text-slate-500">अनुसूची - १० (नियम २६ को उपनियम (१) संग सम्बन्धित)</p>
+                <h3 className="text-base font-bold text-slate-900 mt-1">मूल्य अभिवृद्धि कर विवरण फाराम</h3>
+                <p className="text-xs text-slate-500 mt-1">{shopName} · Period: {anusuchi10.periodLabel ?? `${from} to ${to}`} · FY {anusuchi10.fiscalYear ?? ''}</p>
+              </div>
+              <button type="button" onClick={() => window.print()} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] rounded-md">Print Form</button>
+            </div>
+
+            <div className="mt-4 space-y-4 text-xs">
+              <section>
+                <h4 className="font-bold text-slate-800 mb-1">१. बिक्री</h4>
+                {[
+                  ['१.१ कर लाग्ने बिक्री', anusuchi10.sales?.taxableSales, '', anusuchi10.sales?.netOutputVat],
+                  ['१.२ निकासी', anusuchi10.sales?.zeroRatedSales, '', ''],
+                  ['१.३ छुट बिक्री', anusuchi10.sales?.exemptSales, '', ''],
+                ].map(([label, value, credit, debit]: any) => (
+                  <div key={label} className="grid grid-cols-[1fr_110px_110px_110px] gap-2 py-1.5 border-b border-slate-100"><span>{label}</span><span className="text-right tabular-nums">{value === '' ? '' : money(Number(value || 0))}</span><span className="text-right tabular-nums">{credit === '' ? '' : money(Number(credit || 0))}</span><span className="text-right tabular-nums">{debit === '' ? '' : money(Number(debit || 0))}</span></div>
+                ))}
+              </section>
+              <section>
+                <h4 className="font-bold text-slate-800 mb-1">२. खरिद / पैठारी</h4>
+                {[
+                  ['२.१ कर लाग्ने खरिद', anusuchi10.purchases?.taxablePurchases, anusuchi10.purchases?.netInputVat, ''],
+                  ['२.२ कर लाग्ने पैठारी', 0, 0, ''],
+                  ['२.३ छुट खरिद', 0, '', ''],
+                  ['२.४ छुट पैठारी', 0, '', ''],
+                ].map(([label, value, credit, debit]: any) => (
+                  <div key={label} className="grid grid-cols-[1fr_110px_110px_110px] gap-2 py-1.5 border-b border-slate-100"><span>{label}</span><span className="text-right tabular-nums">{money(Number(value || 0))}</span><span className="text-right tabular-nums">{credit === '' ? '' : money(Number(credit || 0))}</span><span className="text-right tabular-nums">{debit === '' ? '' : money(Number(debit || 0))}</span></div>
+                ))}
+              </section>
+              <section className="rounded-md bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                <div className="flex justify-between"><span>५. डेबिट-क्रेडिट (+ वा -)</span><b className="tabular-nums">{money(anusuchi10.netVatBeforeCredit ?? 0)}</b></div>
+                <div className="flex justify-between"><span>६. गत महिनाको मिलान गर्न बाँकी क्रेडिट</span><span className="tabular-nums">{money(anusuchi10.carryForward?.creditUtilized ?? 0)}</span></div>
+                <div className="flex justify-between text-sm font-bold border-t border-slate-200 pt-2"><span>७. कुल तिर्नु पर्ने कर</span><span className="tabular-nums">{money(anusuchi10.netVatPayable ?? 0)}</span></div>
+                <div className="flex justify-between"><span>८. कुल फिर्ता माग गरिएको रकम</span><span className="tabular-nums">{money(Math.abs(Math.min(0, anusuchi10.netVatBeforeCredit ?? 0)))}</span></div>
+              </section>
+              <p className="text-[11px] text-slate-400">Cross-check: Net VAT Payable = {money(anusuchi10.netVatPayable ?? 0)} · GL ties: {anusuchi10.gl?.tiesToGl ? 'Yes' : 'Check'}</p>
             </div>
           </div>
         )}
