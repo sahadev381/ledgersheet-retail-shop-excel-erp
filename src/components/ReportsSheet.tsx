@@ -27,7 +27,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -41,6 +41,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'bankbook', label: 'Bank Book' },
   { id: 'arsummary', label: 'AR Summary' },
   { id: 'apsummary', label: 'AP Summary' },
+  { id: 'apaging', label: 'AP Aging' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -102,6 +103,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [bankAccountId, setBankAccountId] = useState('');
   const [arSummary, setArSummary] = useState<AgingReport | null>(null);
   const [apSummary, setApSummary] = useState<AgingReport | null>(null);
+  const [apAging, setApAging] = useState<AgingReport | null>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -160,6 +162,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       }
       else if (tab === 'arsummary') setArSummary(await fetchAgingReport('customer', to));
       else if (tab === 'apsummary') setApSummary(await fetchAgingReport('supplier', to));
+      else if (tab === 'apaging') setApAging(await fetchAgingReport('supplier', to));
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -268,6 +271,10 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     } else if (tab === 'apsummary' && apSummary) {
       exportSheetFile('AP Summary', ['Supplier', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], apSummary.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
+      ]), 'xlsx');
+    } else if (tab === 'apaging' && apAging) {
+      exportSheetFile('AP Aging', ['Doc No', 'Date', 'Supplier', 'Total', 'Paid', 'Due', 'Days', 'Bucket'], apAging.invoices.map((r) => [
+        r.docNo, r.date, r.partyName, r.total, r.paid, r.due, r.days, r.bucket,
       ]), 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -713,6 +720,40 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                     </tr>
                   ))}
                   {apSummary.parties.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">No supplier payables.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'apaging' && apAging && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+              <MetricCard label="Total Payable" value={money(apAging.total)} tone="text-amber-700" />
+              <MetricCard label="0–30 days" value={money(apAging.buckets['0-30'])} />
+              <MetricCard label="31–60 days" value={money(apAging.buckets['31-60'])} />
+              <MetricCard label="61–90 days" value={money(apAging.buckets['61-90'])} tone="text-orange-600" />
+              <MetricCard label="90+ days" value={money(apAging.buckets['90+'])} tone="text-red-600" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Doc No</th><th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Supplier</th><th className="px-3 py-2 font-medium text-right">Total</th><th className="px-3 py-2 font-medium text-right">Paid</th><th className="px-3 py-2 font-medium text-right">Due</th><th className="px-3 py-2 font-medium text-right">Days</th><th className="px-3 py-2 font-medium">Bucket</th>
+                </tr></thead>
+                <tbody>
+                  {apAging.invoices.map((r) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 font-mono text-slate-700">{r.docNo}</td>
+                      <td className="px-3 py-2 font-mono text-slate-500">{r.date}</td>
+                      <td className="px-3 py-2 text-slate-800">{r.partyName}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.total)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.paid)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold">{money(r.due)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.days}</td>
+                      <td className="px-3 py-2 font-semibold">{r.bucket}</td>
+                    </tr>
+                  ))}
+                  {apAging.invoices.length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-400">No open supplier bills.</td></tr>}
                 </tbody>
               </table>
             </div>
