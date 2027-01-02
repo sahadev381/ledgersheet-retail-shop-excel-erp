@@ -32,7 +32,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'etds' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'etds' | 'irdpack' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -55,6 +55,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'anusuchi10', label: 'Anusuchi 10' },
   { id: 'anusuchi13', label: 'Anusuchi 13' },
   { id: 'etds', label: 'eTDS Return' },
+  { id: 'irdpack', label: 'IRD Filing Pack' },
   { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
@@ -129,6 +130,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [anusuchi10, setAnusuchi10] = useState<any>(null);
   const [anusuchi13, setAnusuchi13] = useState<any>(null);
   const [etdsReturn, setEtdsReturn] = useState<any>(null);
+  const [irdPack, setIrdPack] = useState<any>(null);
   const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
@@ -252,6 +254,37 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         setAnusuchi13({ buyers, suppliers });
       }
       else if (tab === 'etds') setEtdsReturn(await fetchTdsRegister({ from, to }));
+      else if (tab === 'irdpack') {
+        const [vatReturn, sales, purchases] = await Promise.all([
+          fetchVatReturn(from, to, 'monthly'),
+          fetchSalesRegister({ from, to }),
+          fetchPurchaseRegister({ from, to }),
+        ]);
+        const buyers = (sales.rows ?? []).filter((r: any) => r.status !== 'Voided' && Number(r.totalAmount || 0) >= 100000);
+        const suppliers = (purchases.rows ?? []).filter((r: any) => r.status === 'Received' && Number(r.totalCost || 0) >= 100000);
+        const cancelledSales = (sales.rows ?? []).filter((r: any) => r.status === 'Voided');
+        const cancelledPurchases = (purchases.rows ?? []).filter((r: any) => r.status === 'Cancelled');
+        const sequenceGaps: string[] = [];
+        const checkSeries = (label: string, docs: string[]) => {
+          const groups = new Map<string, number[]>();
+          for (const doc of docs) {
+            const m = String(doc).match(/^(.*?)(\d+)$/);
+            if (!m) continue;
+            const arr = groups.get(m[1]) ?? [];
+            arr.push(Number(m[2]));
+            groups.set(m[1], arr);
+          }
+          for (const [prefix, nums] of groups.entries()) {
+            const uniq = [...new Set(nums)].sort((a, b) => a - b);
+            const missing: number[] = [];
+            for (let n = uniq[0]; n <= uniq[uniq.length - 1]; n += 1) if (!uniq.includes(n)) missing.push(n);
+            if (missing.length) sequenceGaps.push(`${label} ${prefix}: ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? '…' : ''}`);
+          }
+        };
+        checkSeries('Sales', (sales.rows ?? []).map((r: any) => r.invoiceNo));
+        checkSeries('Purchases', (purchases.rows ?? []).map((r: any) => r.supplierInvoiceNo || r.poNo));
+        setIrdPack({ vatReturn, sales, purchases, buyers, suppliers, cancelledSales, cancelledPurchases, sequenceGaps });
+      }
       else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
@@ -424,6 +457,20 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       exportSheetFile('eTDS Return', ['Ref', 'Date AD', 'Date BS', 'Category', 'Description', 'Vendor', 'Vendor PAN', 'Gross', 'TDS Section', 'Rate', 'TDS', 'Net Paid'], (etdsReturn.rows ?? []).map((r: any) => [
         r.refNo, r.date, r.dateBs, r.category, r.description, r.vendorName, r.vendorPan, r.grossAmount, r.tdsLabel || r.tdsSection, r.tdsRate, r.tdsAmount, r.netPaid,
       ]), 'xlsx');
+    } else if (tab === 'irdpack' && irdPack) {
+      const v = irdPack.vatReturn ?? {};
+      exportSheetFile('IRD Filing Pack Summary', ['Section', 'Item', 'Amount / Count'], [
+        ['VAT', 'Taxable Sales', v.sales?.taxableSales ?? 0],
+        ['VAT', 'Output VAT', v.sales?.netOutputVat ?? 0],
+        ['VAT', 'Taxable Purchases', v.purchases?.taxablePurchases ?? 0],
+        ['VAT', 'Input VAT', v.purchases?.netInputVat ?? 0],
+        ['VAT', 'Net VAT Payable', v.netVatPayable ?? 0],
+        ['Anusuchi 13', 'Buyers ≥1L', irdPack.buyers?.length ?? 0],
+        ['Anusuchi 13', 'Suppliers ≥1L', irdPack.suppliers?.length ?? 0],
+        ['Continuity', 'Sequence gaps', irdPack.sequenceGaps?.join('; ') || 'None'],
+        ['Cancelled', 'Sales', irdPack.cancelledSales?.length ?? 0],
+        ['Cancelled', 'Purchases', irdPack.cancelledPurchases?.length ?? 0],
+      ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -1238,6 +1285,54 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                   {(etdsReturn.rows ?? []).length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-400">No TDS documents in this period.</td></tr>}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'irdpack' && irdPack && (
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div><h3 className="text-sm font-bold text-slate-900">IRD Filing Pack</h3><p className="text-[11px] text-slate-500">One packet: VAT summary · Bikri/Kharid · Anusuchi 13 · continuity · cancelled documents</p></div>
+              <button type="button" onClick={() => window.print()} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] rounded-md">Print Packet</button>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Net VAT Payable" value={money(irdPack.vatReturn?.netVatPayable ?? 0)} tone="text-amber-700" />
+              <MetricCard label="Output VAT" value={money(irdPack.vatReturn?.sales?.netOutputVat ?? 0)} />
+              <MetricCard label="Input VAT" value={money(irdPack.vatReturn?.purchases?.netInputVat ?? 0)} tone="text-emerald-700" />
+              <MetricCard label="Anusuchi 13 Docs" value={String((irdPack.buyers?.length ?? 0) + (irdPack.suppliers?.length ?? 0))} />
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-4 mb-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h4 className="text-xs font-bold text-slate-800 mb-2">VAT Return Summary</h4>
+                {[
+                  ['Taxable sales', irdPack.vatReturn?.sales?.taxableSales],
+                  ['Exempt sales', irdPack.vatReturn?.sales?.exemptSales],
+                  ['Output VAT', irdPack.vatReturn?.sales?.netOutputVat],
+                  ['Taxable purchases', irdPack.vatReturn?.purchases?.taxablePurchases],
+                  ['Input VAT', irdPack.vatReturn?.purchases?.netInputVat],
+                  ['Net VAT payable', irdPack.vatReturn?.netVatPayable],
+                ].map(([k, v]: any) => <div key={k} className="flex justify-between text-xs py-1"><span className="text-slate-600">{k}</span><span className="tabular-nums font-medium">{money(Number(v || 0))}</span></div>)}
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h4 className="text-xs font-bold text-slate-800 mb-2">Document Numbering Continuity</h4>
+                {(irdPack.sequenceGaps ?? []).length === 0 ? <p className="text-xs text-emerald-700">✓ No gaps detected in sales/purchase number series for this period.</p> : <ul className="text-xs text-amber-700 space-y-1">{irdPack.sequenceGaps.map((g: string) => <li key={g}>• {g}</li>)}</ul>}
+                <h4 className="text-xs font-bold text-slate-800 mt-4 mb-2">Cancelled Documents</h4>
+                <p className="text-xs text-slate-600">Voided sales: <b>{irdPack.cancelledSales?.length ?? 0}</b> · Cancelled purchases: <b>{irdPack.cancelledPurchases?.length ?? 0}</b></p>
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h4 className="text-xs font-bold text-slate-800 mb-2">बिक्री खाता — summary</h4>
+                <p className="text-xs text-slate-600">{irdPack.sales?.totals?.count ?? 0} documents · Taxable {money(irdPack.sales?.totals?.taxableSales ?? 0)} · VAT {money(irdPack.sales?.totals?.outputVat ?? 0)}</p>
+                <p className="mt-2 text-[11px] text-slate-400">Use Bikri Khata tab for the full Rule 23 print register.</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h4 className="text-xs font-bold text-slate-800 mb-2">खरिद खाता — summary</h4>
+                <p className="text-xs text-slate-600">{irdPack.purchases?.totals?.count ?? 0} received documents · Taxable {money(irdPack.purchases?.totals?.taxablePurchases ?? 0)} · Input VAT {money(irdPack.purchases?.totals?.inputVatEligible ?? 0)}</p>
+                <p className="mt-2 text-[11px] text-slate-400">Use Kharid Khata tab for the full Rule 23 print register.</p>
+              </div>
             </div>
           </div>
         )}
