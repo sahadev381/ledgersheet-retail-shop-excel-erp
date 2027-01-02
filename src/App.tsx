@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { authApi, apiRequest, type AuthUser } from './lib/api';
+import { authApi, apiRequest, ApiError, type AuthUser } from './lib/api';
 import {
   ExpenseInput,
   ProductInput,
@@ -114,6 +114,7 @@ function RetailErpApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loadingData, setLoadingData] = useState(false);
+  const [authLoadError, setAuthLoadError] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<ShopProfile | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -172,8 +173,14 @@ function RetailErpApp() {
       .then((me) => {
         if (!cancelled) setUser(me);
       })
-      .catch(() => {
-        if (!cancelled) setUser(null);
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setUser(null);
+          setAuthLoadError(null);
+        } else {
+          setAuthLoadError(err instanceof Error ? err.message : 'Unable to verify server session.');
+        }
       })
       .finally(() => {
         if (!cancelled) setAuthReady(true);
@@ -197,7 +204,7 @@ function RetailErpApp() {
       // Money accounts power Cheques/Deposits pickers (owner/manager only).
       fetchAccounts()
         .then(setAccounts)
-        .catch(() => setAccounts([]));
+        .catch(() => notify('Cash and bank accounts could not refresh; showing the last loaded values.'));
       setSales(data.sales);
       setPurchases(data.purchases);
       setExpenses(data.expenses);
@@ -249,7 +256,8 @@ function RetailErpApp() {
         if (!cancelled) setIsSuperAdmin(Boolean(r.isSuperAdmin));
       })
       .catch(() => {
-        if (!cancelled) setIsSuperAdmin(user.username.toLowerCase() === 'nirsana3854@gmail.com');
+        // Never infer privileges client-side. Hide SaaS controls until /admin/me confirms.
+        if (!cancelled) setIsSuperAdmin(false);
       });
     return () => {
       cancelled = true;
@@ -317,6 +325,18 @@ function RetailErpApp() {
     );
   }
 
+  if (!user && authLoadError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 text-center shadow-sm">
+          <h1 className="text-sm font-bold text-slate-900">Cannot verify session</h1>
+          <p className="mt-2 text-xs text-slate-500">{authLoadError}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 px-3 py-2 rounded-md bg-[#107c41] text-xs font-semibold text-white">Retry connection</button>
+        </div>
+      </div>
+    );
+  }
+
   if (!user) {
     return <AuthGate onAuthenticated={(next) => {
       setUser(next);
@@ -334,10 +354,10 @@ function RetailErpApp() {
   const handleSignOut = async () => {
     try {
       await authApi.logout();
-    } catch {
-      // Even if the request fails (e.g. server down), drop the local session view.
+      setUser(null);
+    } catch (err) {
+      notify(err instanceof Error ? `Sign out failed: ${err.message}` : 'Sign out failed. Server session may still be active.');
     }
-    setUser(null);
   };
 
   const handleSeedSample = async () => {

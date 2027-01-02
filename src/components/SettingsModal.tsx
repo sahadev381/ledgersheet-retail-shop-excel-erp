@@ -58,8 +58,8 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
     if (!canSeeStaff) return;
     try {
       setStaff(await fetchStaff());
-    } catch {
-      // Staff list is ancillary; main settings still work for managers if it fails.
+    } catch (err) {
+      setError(err instanceof Error ? `Staff list failed: ${err.message}` : 'Staff list failed. Staff changes are disabled until retry.');
     }
   }, [canSeeStaff]);
 
@@ -82,7 +82,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
     }
     void apiRequest<{ backups: Array<{ name: string; size: number; modifiedAt: string }> }>('/admin/db/backups')
       .then((r) => setBackups(r.backups))
-      .catch(() => setBackups([]));
+      .catch((err) => setError(err instanceof Error ? `Backup list failed: ${err.message}` : 'Backup list failed.'));
   }, [activeTab]);
 
   const handleAddStaff = async () => {
@@ -128,21 +128,6 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
     }
     setSaving(true);
     try {
-      await onSave({
-        shopName: shopName.trim() || 'My Retail Shop',
-        currency: 'NPR',
-        taxRate: Math.max(0, Math.min(50, Number(taxRate) || 0)),
-        pan: normalizedPan,
-        vatRegistered,
-        address: address.trim(),
-        vatReturnFrequency,
-        priceIncludesVat,
-        invoicePrefix: invoicePrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'INV',
-        storeEnabled,
-        storeSlug: storeSlug.trim().toLowerCase(),
-        phone: shopPhone.trim(),
-        customDomain: customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, ''),
-      });
       if (activeTab === 'integrations') {
         await apiRequest('/integrations', {
           method: 'PUT',
@@ -163,7 +148,25 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
             apiPublicToken: integration.apiPublicToken,
           },
         });
+        onClose();
+        return;
       }
+
+      await onSave({
+        shopName: shopName.trim() || 'My Retail Shop',
+        currency: 'NPR',
+        taxRate: Math.max(0, Math.min(50, Number(taxRate) || 0)),
+        pan: normalizedPan,
+        vatRegistered,
+        address: address.trim(),
+        vatReturnFrequency,
+        priceIncludesVat,
+        invoicePrefix: invoicePrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'INV',
+        storeEnabled,
+        storeSlug: storeSlug.trim().toLowerCase(),
+        phone: shopPhone.trim(),
+        customDomain: customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, ''),
+      });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save settings.');
