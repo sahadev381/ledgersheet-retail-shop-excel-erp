@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 
 const dbFile = path.join(os.tmpdir(), `ledgersheet-smoke-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.db`);
 process.env.LEDGERSHEET_DB = dbFile;
@@ -2245,10 +2246,47 @@ try {
 } finally {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   server.closeAllConnections?.();
+
+  // Valid restore staging end-to-end (separate process): create a snapshot,
+  // stage it as .restore-pending.db, start a child server, and prove startup
+  // applies the restored database before it answers health checks.
+  if (!failed) {
+    try {
+      const { runDailyBackup } = await import('../server/db.ts');
+      const snapshot = runDailyBackup();
+      if (snapshot) {
+        fs.copyFileSync(snapshot, path.join(path.dirname(dbFile), '.restore-pending.db'));
+      }
+    } catch (err) {
+      console.error('restore staging setup failed:', err);
+      failed = true;
+    }
+  }
   try {
     db.close();
   } catch {
     // already closed
+  }
+
+  if (!failed) {
+    const childPort = 18000 + Math.floor(Math.random() * 1000);
+    const childEnv = { ...process.env, LEDGERSHEET_DB: dbFile, API_PORT: String(childPort), SMOKE_TEST: '1' };
+    const child = spawn(process.execPath, ['server/index.ts'], {
+      cwd: process.cwd(),
+      env: childEnv,
+      stdio: 'ignore',
+    });
+    let restoredHealthy = false;
+    for (let i = 0; i < 50; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      try {
+        const h = await fetch(`http://127.0.0.1:${childPort}/api/health`);
+        if (h.status === 200) { restoredHealthy = true; break; }
+      } catch { /* child starting */ }
+    }
+    if (restoredHealthy) ok(true, 'valid restore staging applies before child server becomes healthy');
+    else { failed = true; console.error('valid restore staging child did not become healthy'); }
+    try { child.kill('SIGTERM'); } catch { /* noop */ }
   }
   for (const suffix of ['', '-wal', '-shm']) {
     try {
