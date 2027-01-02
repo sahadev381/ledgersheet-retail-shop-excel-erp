@@ -318,7 +318,13 @@ function RetailErpApp() {
   }
 
   if (!user) {
-    return <AuthGate onAuthenticated={setUser} />;
+    return <AuthGate onAuthenticated={(next) => {
+      setUser(next);
+      if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/login') {
+        window.history.replaceState({}, '', '/');
+        window.location.reload();
+      }
+    }} />;
   }
 
   const uid = user.uid;
@@ -1048,7 +1054,15 @@ function SaasRoute() {
     return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">Loading SaaS admin…</div>;
   }
   if (!user) {
-    return <AuthGate onAuthenticated={(next) => setUser(next)} />;
+    return <AuthGate onAuthenticated={async (next) => {
+      setUser(next);
+      try {
+        const admin = await apiRequest<{ isSuperAdmin: boolean }>('/admin/me');
+        setIsAdmin(admin.isSuperAdmin);
+      } catch {
+        setIsAdmin(false);
+      }
+    }} />;
   }
   if (!isAdmin) {
     return (
