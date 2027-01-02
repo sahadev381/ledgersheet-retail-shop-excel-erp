@@ -10,13 +10,14 @@ import {
   fetchProfitLoss,
   fetchTdsRegister,
   fetchBalanceSheet,
+  fetchCashBook,
   fetchCashFlow,
   fetchTrialBalance,
   fetchVatReturn,
 } from '../lib/erpService';
 import { exportSheetFile } from '../lib/excelIO';
 import { waPhone } from './PartyLedgerModal';
-import { AccountBalance, AgingReport, BalanceSheetReport, ItemProfitReport, JournalEntry, LedgerReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
+import { AccountBalance, AgingReport, BalanceSheetReport, CashBookReport, ItemProfitReport, JournalEntry, LedgerReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
 import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
 import { REPORT_CATEGORIES, REPORT_REGISTRY, ReportCategory } from '../lib/reportRegistry';
 
@@ -26,7 +27,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -36,6 +37,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'ledger', label: 'General Ledger' },
   { id: 'daybook', label: 'Daybook' },
   { id: 'journal', label: 'Journal Register' },
+  { id: 'cashbook', label: 'Cash Book' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -91,6 +93,8 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [ledger, setLedger] = useState<LedgerReport | null>(null);
   const [daybook, setDaybook] = useState<JournalEntry[]>([]);
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
+  const [cashBook, setCashBook] = useState<CashBookReport | null>(null);
+  const [cashAccountId, setCashAccountId] = useState('');
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -131,6 +135,14 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       }
       else if (tab === 'daybook') setDaybook(await fetchJournalEntries({ from, to, limit: 2000 }));
       else if (tab === 'journal') setJournalEntries(await fetchJournalEntries({ from, to, limit: 2000 }));
+      else if (tab === 'cashbook') {
+        let list = accounts;
+        if (list.length === 0) { list = await fetchAccountingAccounts(to); setAccounts(list); }
+        const tender = list.filter((a) => ['cash', 'bank', 'card_clearing', 'wallet_clearing'].includes(a.systemKey));
+        const selectedId = cashAccountId || tender.find((a) => a.systemKey === 'cash')?.id || tender[0]?.id || '';
+        if (selectedId && selectedId !== cashAccountId) setCashAccountId(selectedId);
+        setCashBook(await fetchCashBook({ accountId: selectedId || null, from, to }));
+      }
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -144,7 +156,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     } finally {
       setLoading(false);
     }
-  }, [tab, from, to, partyType, accounts, accountId]);
+  }, [tab, from, to, partyType, accounts, accountId, cashAccountId]);
 
   useEffect(() => {
     void load();
@@ -220,6 +232,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       const rows: any[] = [];
       for (const e of journalEntries) for (const l of e.lines) rows.push([e.dateAd, e.dateBs, e.voucherNo, e.entryType, e.sourceType, e.sourceId, l.accountCode, l.accountName, l.debit, l.credit, l.narration || e.narration]);
       exportSheetFile('Journal Register', ['Date AD', 'Date BS', 'Voucher', 'Type', 'Source', 'Source ID', 'Code', 'Account', 'Debit', 'Credit', 'Narration'], rows, 'xlsx');
+    } else if (tab === 'cashbook' && cashBook) {
+      exportSheetFile(`CashBook_${cashBook.account.code}`, ['Date AD', 'Date BS', 'Voucher', 'Type', 'Particulars', 'Debit', 'Credit', 'Balance'], [
+        ['', '', '', '', 'Opening Balance', '', '', cashBook.openingBalance],
+        ...cashBook.rows.map((r) => [r.dateAd, r.dateBs, r.voucherNo, r.entryType, r.narration, r.debit, r.credit, r.balance]),
+        ['', '', '', '', 'Closing Balance', '', '', cashBook.closingBalance],
+      ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -309,6 +327,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
             <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className={`${inputCls} ml-2`} aria-label="Ledger account">
               <option value="">Select account…</option>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+            </select>
+          )}
+          {tab === 'cashbook' && (
+            <select value={cashAccountId} onChange={(e) => setCashAccountId(e.target.value)} className={`${inputCls} ml-2`} aria-label="Cash or bank account">
+              <option value="">Cash in Hand</option>
+              {accounts.filter((a) => ['cash', 'bank', 'card_clearing', 'wallet_clearing'].includes(a.systemKey)).map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
             </select>
           )}
           {tab === 'aging' && (
@@ -524,6 +548,38 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                     </tr>
                   )))}
                   {journalEntries.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No journal entries in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'cashbook' && cashBook && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Account" value={`${cashBook.account.code} ${cashBook.account.name}`} />
+              <MetricCard label="Opening" value={money(cashBook.openingBalance)} />
+              <MetricCard label="Receipts" value={money(cashBook.totalReceipts)} tone="text-emerald-700" />
+              <MetricCard label="Payments" value={money(cashBook.totalPayments)} tone="text-red-600" />
+              <MetricCard label="Closing" value={money(cashBook.closingBalance)} tone="text-slate-900" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Voucher</th><th className="px-3 py-2 font-medium">Particulars</th><th className="px-3 py-2 font-medium text-right">Receipt</th><th className="px-3 py-2 font-medium text-right">Payment</th><th className="px-3 py-2 font-medium text-right">Balance</th>
+                </tr></thead>
+                <tbody>
+                  {cashBook.rows.map((r) => (
+                    <tr key={`${r.entryId}-${r.voucherNo}-${r.dateAd}`} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono">{r.dateAd}</span><span className="block text-[10px] text-slate-400">{r.dateBs}</span></td>
+                      <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">{r.voucherNo}</td>
+                      <td className="px-3 py-2 text-slate-700">{r.narration}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.debit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.credit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{money(r.balance)}</td>
+                    </tr>
+                  ))}
+                  {cashBook.rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No cash/bank entries in this period.</td></tr>}
                 </tbody>
               </table>
             </div>
