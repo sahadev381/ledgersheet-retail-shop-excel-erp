@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, BarChart3 } from 'lucide-react';
 import {
+  fetchAccountingAccounts,
   fetchAgingReport,
   fetchInventoryAlerts,
+  fetchLedger,
   fetchItemProfit,
   fetchProfitLoss,
   fetchTdsRegister,
@@ -13,7 +15,7 @@ import {
 } from '../lib/erpService';
 import { exportSheetFile } from '../lib/excelIO';
 import { waPhone } from './PartyLedgerModal';
-import { AgingReport, BalanceSheetReport, ItemProfitReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
+import { AccountBalance, AgingReport, BalanceSheetReport, ItemProfitReport, LedgerReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
 import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
 import { REPORT_CATEGORIES, REPORT_REGISTRY, ReportCategory } from '../lib/reportRegistry';
 
@@ -23,13 +25,14 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
   { id: 'trial', label: 'Trial Balance' },
   { id: 'balance', label: 'Balance Sheet' },
   { id: 'cashflow', label: 'Cash Flow' },
+  { id: 'ledger', label: 'General Ledger' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -80,6 +83,9 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [trialBalance, setTrialBalance] = useState<TrialBalanceReport | null>(null);
   const [balanceSheet, setBalanceSheet] = useState<BalanceSheetReport | null>(null);
   const [cashFlow, setCashFlow] = useState<any>(null);
+  const [accounts, setAccounts] = useState<AccountBalance[]>([]);
+  const [accountId, setAccountId] = useState('');
+  const [ledger, setLedger] = useState<LedgerReport | null>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -108,6 +114,16 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       else if (tab === 'trial') setTrialBalance(await fetchTrialBalance(to));
       else if (tab === 'balance') setBalanceSheet(await fetchBalanceSheet(to));
       else if (tab === 'cashflow') setCashFlow(await fetchCashFlow({ from, to }));
+      else if (tab === 'ledger') {
+        let list = accounts;
+        if (list.length === 0) {
+          list = await fetchAccountingAccounts(to);
+          setAccounts(list);
+        }
+        const selectedId = accountId || list[0]?.id || '';
+        if (selectedId && selectedId !== accountId) setAccountId(selectedId);
+        if (selectedId) setLedger(await fetchLedger(selectedId, { from, to }));
+      }
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -121,7 +137,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     } finally {
       setLoading(false);
     }
-  }, [tab, from, to, partyType]);
+  }, [tab, from, to, partyType, accounts, accountId]);
 
   useEffect(() => {
     void load();
@@ -182,6 +198,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ['', 'Opening Cash & Bank', cashFlow.openingCash],
         ['', 'Closing Cash & Bank', cashFlow.closingCash],
         ['', 'Net Change', cashFlow.netCashChange],
+      ], 'xlsx');
+    } else if (tab === 'ledger' && ledger) {
+      exportSheetFile(`Ledger_${ledger.account.code}`, ['Date AD', 'Date BS', 'Voucher', 'Type', 'Particulars', 'Debit', 'Credit', 'Balance'], [
+        ['', '', '', '', 'Opening Balance', '', '', ledger.openingBalance],
+        ...ledger.rows.map((r) => [r.dateAd, r.dateBs, r.voucherNo, r.entryType, r.narration, r.debit, r.credit, r.balance]),
+        ['', '', '', '', 'Closing Balance', '', '', ledger.closingBalance],
       ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -268,6 +290,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
               {t.label}
             </button>
           ))}
+          {tab === 'ledger' && (
+            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className={`${inputCls} ml-2`} aria-label="Ledger account">
+              <option value="">Select account…</option>
+              {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+            </select>
+          )}
           {tab === 'aging' && (
             <div className="inline-flex items-center p-0.5 bg-slate-200/70 rounded-full ml-2">
               <button type="button" onClick={() => setPartyType('customer')} className={`px-2.5 py-1 rounded-full text-[11px] font-medium ${partyType === 'customer' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}>Customer Udhaaro</button>
@@ -388,6 +416,37 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                 {cashFlow.financing.map((r:any) => <div key={r.label} className="flex justify-between text-xs py-1 gap-3"><span className="text-slate-600 truncate">{r.label}</span><span className="tabular-nums font-medium shrink-0">{money(r.amount)}</span></div>)}
                 <div className="border-t border-slate-100 mt-2 pt-2 flex justify-between text-xs font-bold"><span>Financing Total</span><span className="tabular-nums">{money(cashFlow.financingTotal)}</span></div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'ledger' && ledger && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Account" value={`${ledger.account.code} ${ledger.account.name}`} />
+              <MetricCard label="Opening" value={money(ledger.openingBalance)} />
+              <MetricCard label="Closing" value={money(ledger.closingBalance)} tone="text-slate-900" />
+              <MetricCard label="Entries" value={String(ledger.rows.length)} />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Voucher</th><th className="px-3 py-2 font-medium">Particulars</th><th className="px-3 py-2 font-medium text-right">Debit</th><th className="px-3 py-2 font-medium text-right">Credit</th><th className="px-3 py-2 font-medium text-right">Balance</th>
+                </tr></thead>
+                <tbody>
+                  {ledger.rows.map((r) => (
+                    <tr key={r.entryId} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono">{r.dateAd}</span><span className="block text-[10px] text-slate-400">{r.dateBs}</span></td>
+                      <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">{r.voucherNo}<span className="block text-[10px] text-slate-400">{r.entryType}</span></td>
+                      <td className="px-3 py-2 text-slate-700">{r.narration}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.debit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.credit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{money(r.balance)}</td>
+                    </tr>
+                  ))}
+                  {ledger.rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No entries in this period.</td></tr>}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
