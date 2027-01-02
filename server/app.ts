@@ -498,8 +498,64 @@ export function createApp(): express.Express {
       storeSlug: body.storeSlug,
       frontpage: body.frontpage,
       phone: body.phone,
+      customDomain: body.customDomain,
+      fiscalYearStartMonth: body.fiscalYearStartMonth,
       webPriceTier: body.webPriceTier,
     });
+    res.json({ ok: true });
+  });
+
+  // Integrations: EkMessage (SMS/WhatsApp), email, webhook and public API.
+  // Secrets are write-once/masked: blank fields keep the existing secret.
+  app.get('/api/integrations', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    const uid = authUser(req).uid;
+    let row = db.prepare('SELECT * FROM integration_settings WHERE owner_id = ?').get(uid) as Record<string, unknown> | undefined;
+    if (!row) {
+      db.prepare('INSERT INTO integration_settings (owner_id, updated_at) VALUES (?, ?)').run(uid, nowIso());
+      row = db.prepare('SELECT * FROM integration_settings WHERE owner_id = ?').get(uid) as Record<string, unknown>;
+    }
+    const masked = (value: unknown) => {
+      const s = String(value ?? '');
+      if (!s) return '';
+      return s.length <= 8 ? '••••••••' : `${s.slice(0, 4)}••••${s.slice(-4)}`;
+    };
+    res.json({
+      ekmessageApiKey: masked(row.ekmessage_api_key), ekmessageSenderId: row.ekmessage_sender_id,
+      ekmessageWhatsapp: Boolean(row.ekmessage_whatsapp),
+      emailProvider: row.email_provider, smtpHost: row.smtp_host, smtpPort: row.smtp_port,
+      smtpUsername: row.smtp_username, smtpPassword: masked(row.smtp_password), smtpFromName: row.smtp_from_name,
+      smtpFromEmail: row.smtp_from_email, webhookUrl: row.webhook_url, webhookSecret: masked(row.webhook_secret),
+      apiPublicEnabled: Boolean(row.api_public_enabled), apiPublicToken: masked(row.api_public_token), updatedAt: row.updated_at,
+    });
+  });
+  app.put('/api/integrations', requireRole('owner'), (req: Request, res: Response) => {
+    const uid = authUser(req).uid;
+    const body = req.body ?? {};
+    const existing = db.prepare('SELECT * FROM integration_settings WHERE owner_id = ?').get(uid) as Record<string, unknown> | undefined;
+    if (!existing) db.prepare('INSERT INTO integration_settings (owner_id, updated_at) VALUES (?, ?)').run(uid, nowIso());
+    const keepSecret = (bodyValue: unknown, existingValue: unknown) => {
+      const input = String(bodyValue ?? '').trim();
+      if (!input || input.includes('••••')) return String(existingValue ?? '');
+      return input;
+    };
+    const ekKey = keepSecret(body.ekmessageApiKey, existing?.ekmessage_api_key);
+    const smtpPass = keepSecret(body.smtpPassword, existing?.smtp_password);
+    const webhookSecret = keepSecret(body.webhookSecret, existing?.webhook_secret);
+    const apiToken = keepSecret(body.apiPublicToken, existing?.api_public_token);
+    db.prepare(`UPDATE integration_settings SET
+      ekmessage_api_key=?, ekmessage_sender_id=?, ekmessage_whatsapp=?, email_provider=?, smtp_host=?, smtp_port=?, smtp_username=?, smtp_password=?, smtp_from_name=?, smtp_from_email=?, webhook_url=?, webhook_secret=?, api_public_enabled=?, api_public_token=?, updated_at=?
+      WHERE owner_id=?`).run(
+      ekKey, String(body.ekmessageSenderId ?? existing?.ekmessage_sender_id ?? '').trim(), body.ekmessageWhatsapp ? 1 : 0,
+      String(body.emailProvider ?? existing?.email_provider ?? 'none').trim().slice(0, 30),
+      String(body.smtpHost ?? existing?.smtp_host ?? '').trim().slice(0, 120),
+      Math.max(1, Math.min(65535, Number(body.smtpPort ?? existing?.smtp_port ?? 587))),
+      String(body.smtpUsername ?? existing?.smtp_username ?? '').trim().slice(0, 120), smtpPass,
+      String(body.smtpFromName ?? existing?.smtp_from_name ?? '').trim().slice(0, 120),
+      String(body.smtpFromEmail ?? existing?.smtp_from_email ?? '').trim().slice(0, 180),
+      String(body.webhookUrl ?? existing?.webhook_url ?? '').trim().slice(0, 240), webhookSecret,
+      body.apiPublicEnabled ? 1 : 0, apiToken, nowIso(), uid,
+    );
+    recordAudit(uid, { action: 'INTEGRATIONS_UPDATED', entityType: 'integrations', summary: 'Integration settings updated', actorRole: 'owner' });
     res.json({ ok: true });
   });
 

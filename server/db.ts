@@ -750,6 +750,25 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_audit_log_date ON audit_log(owner_id, created_at);
 
+  CREATE TABLE IF NOT EXISTS integration_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    ekmessage_api_key TEXT NOT NULL DEFAULT '',
+    ekmessage_sender_id TEXT NOT NULL DEFAULT '',
+    ekmessage_whatsapp INTEGER NOT NULL DEFAULT 0,
+    email_provider TEXT NOT NULL DEFAULT 'none',
+    smtp_host TEXT NOT NULL DEFAULT '',
+    smtp_port INTEGER NOT NULL DEFAULT 587,
+    smtp_username TEXT NOT NULL DEFAULT '',
+    smtp_password TEXT NOT NULL DEFAULT '',
+    smtp_from_name TEXT NOT NULL DEFAULT '',
+    smtp_from_email TEXT NOT NULL DEFAULT '',
+    webhook_url TEXT NOT NULL DEFAULT '',
+    webhook_secret TEXT NOT NULL DEFAULT '',
+    api_public_enabled INTEGER NOT NULL DEFAULT 0,
+    api_public_token TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS money_accounts (
     id              TEXT NOT NULL,
     owner_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

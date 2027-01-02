@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { X, FileDown, Building2, Landmark, CalendarRange, Store, Users, Printer, Database } from 'lucide-react';
+import { X, FileDown, Building2, Landmark, CalendarRange, Store, Users, Printer, Database, PlugZap } from 'lucide-react';
 import {
   PAN_PATTERN,
   ShopProfile,
@@ -39,7 +39,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   const [storeSlug, setStoreSlug] = useState(profile.storeSlug ?? '');
   const [shopPhone, setShopPhone] = useState(profile.phone ?? '');
   const [customDomain, setCustomDomain] = useState(profile.customDomain ?? '');
-  const [activeTab, setActiveTab] = useState<'general' | 'fiscal' | 'store' | 'staff' | 'printing' | 'data'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'fiscal' | 'store' | 'staff' | 'printing' | 'integrations' | 'data'>('general');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [staff, setStaff] = useState<StaffMember[]>([]);
@@ -48,6 +48,11 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   const [backups, setBackups] = useState<Array<{ name: string; size: number; modifiedAt: string }>>([]);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState('');
+  const [integration, setIntegration] = useState({
+    ekmessageApiKey: '', ekmessageSenderId: '', ekmessageWhatsapp: false,
+    emailProvider: 'none', smtpHost: '', smtpPort: '587', smtpUsername: '', smtpPassword: '', smtpFromName: '', smtpFromEmail: '',
+    webhookUrl: '', webhookSecret: '', apiPublicEnabled: false, apiPublicToken: '',
+  });
 
   const loadStaff = useCallback(async () => {
     if (!canSeeStaff) return;
@@ -63,7 +68,18 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   }, [loadStaff]);
 
   useEffect(() => {
-    if (activeTab !== 'data') return;
+    if (activeTab !== 'data') {
+      if (activeTab === 'integrations') {
+        void apiRequest<typeof integration>('/integrations')
+          .then((r) => setIntegration({
+            ekmessageApiKey: r.ekmessageApiKey ?? '', ekmessageSenderId: r.ekmessageSenderId ?? '', ekmessageWhatsapp: Boolean(r.ekmessageWhatsapp),
+            emailProvider: r.emailProvider ?? 'none', smtpHost: r.smtpHost ?? '', smtpPort: String(r.smtpPort ?? 587), smtpUsername: r.smtpUsername ?? '', smtpPassword: r.smtpPassword ?? '', smtpFromName: r.smtpFromName ?? '', smtpFromEmail: r.smtpFromEmail ?? '',
+            webhookUrl: r.webhookUrl ?? '', webhookSecret: r.webhookSecret ?? '', apiPublicEnabled: Boolean(r.apiPublicEnabled), apiPublicToken: r.apiPublicToken ?? '',
+          }))
+          .catch(() => setError('Could not load integrations.'));
+      }
+      return;
+    }
     void apiRequest<{ backups: Array<{ name: string; size: number; modifiedAt: string }> }>('/admin/db/backups')
       .then((r) => setBackups(r.backups))
       .catch(() => setBackups([]));
@@ -127,6 +143,27 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
         phone: shopPhone.trim(),
         customDomain: customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, ''),
       });
+      if (activeTab === 'integrations') {
+        await apiRequest('/integrations', {
+          method: 'PUT',
+          body: {
+            ekmessageApiKey: integration.ekmessageApiKey,
+            ekmessageSenderId: integration.ekmessageSenderId,
+            ekmessageWhatsapp: integration.ekmessageWhatsapp,
+            emailProvider: integration.emailProvider,
+            smtpHost: integration.smtpHost,
+            smtpPort: Number(integration.smtpPort) || 587,
+            smtpUsername: integration.smtpUsername,
+            smtpPassword: integration.smtpPassword,
+            smtpFromName: integration.smtpFromName,
+            smtpFromEmail: integration.smtpFromEmail,
+            webhookUrl: integration.webhookUrl,
+            webhookSecret: integration.webhookSecret,
+            apiPublicEnabled: integration.apiPublicEnabled,
+            apiPublicToken: integration.apiPublicToken,
+          },
+        });
+      }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save settings.');
@@ -156,6 +193,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
                 ['store', Store, 'Store & Domains'],
                 ['staff', Users, 'Staff & Roles'],
                 ['printing', Printer, 'Invoice & Print'],
+                ['integrations', PlugZap, 'Integrations'],
                 ['data', Database, 'Data & Backup'],
               ] as const).map(([id, Icon, label]) => (
                 <button
@@ -450,6 +488,43 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {activeTab === 'integrations' && (
+            <div className="space-y-4">
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                <div className="flex items-center justify-between"><p className="font-semibold text-slate-800">EK Message — SMS / WhatsApp</p><span className="text-[10px] px-2 py-1 rounded bg-white border border-slate-200">Nepal</span></div>
+                <p className="text-[11px] text-slate-500">Provider: EK Message. SMS and WhatsApp verification use X-API-Key with EkMessage scopes.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div><label className="block font-medium mb-1">API Key</label><input type="password" value={integration.ekmessageApiKey} onChange={(e) => setIntegration({ ...integration, ekmessageApiKey: e.target.value })} placeholder="eksms_••••••••" className="w-full px-3 py-2 border border-slate-200 rounded-md font-mono text-sm" /></div>
+                  <div><label className="block font-medium mb-1">Sender ID</label><input value={integration.ekmessageSenderId} onChange={(e) => setIntegration({ ...integration, ekmessageSenderId: e.target.value.toUpperCase().slice(0,11) })} placeholder="YOURSHOP" className="w-full px-3 py-2 border border-slate-200 rounded-md font-mono text-sm" /></div>
+                </div>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={integration.ekmessageWhatsapp} onChange={(e) => setIntegration({ ...integration, ekmessageWhatsapp: e.target.checked })} /> Enable WhatsApp verification fallback</label>
+              </div>
+
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                <p className="font-semibold text-slate-800">Email / SMTP</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div><label className="block font-medium mb-1">Provider</label><select value={integration.emailProvider} onChange={(e) => setIntegration({ ...integration, emailProvider: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-md"><option value="none">Disabled</option><option value="smtp">SMTP</option><option value="mailtrap">Mailtrap</option><option value="ses">Amazon SES</option></select></div>
+                  <div><label className="block font-medium mb-1">SMTP Host</label><input value={integration.smtpHost} onChange={(e) => setIntegration({ ...integration, smtpHost: e.target.value })} placeholder="smtp.example.com" className="w-full px-3 py-2 border border-slate-200 rounded-md" /></div>
+                  <div><label className="block font-medium mb-1">SMTP Port</label><input type="number" value={integration.smtpPort} onChange={(e) => setIntegration({ ...integration, smtpPort: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-md" /></div>
+                  <div><label className="block font-medium mb-1">SMTP Username</label><input value={integration.smtpUsername} onChange={(e) => setIntegration({ ...integration, smtpUsername: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-md" /></div>
+                  <div><label className="block font-medium mb-1">SMTP Password</label><input type="password" value={integration.smtpPassword} onChange={(e) => setIntegration({ ...integration, smtpPassword: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-md" /></div>
+                  <div><label className="block font-medium mb-1">From Name</label><input value={integration.smtpFromName} onChange={(e) => setIntegration({ ...integration, smtpFromName: e.target.value })} placeholder="Shrestha Mobile" className="w-full px-3 py-2 border border-slate-200 rounded-md" /></div>
+                  <div><label className="block font-medium mb-1">From Email</label><input type="email" value={integration.smtpFromEmail} onChange={(e) => setIntegration({ ...integration, smtpFromEmail: e.target.value })} placeholder="billing@example.com" className="w-full px-3 py-2 border border-slate-200 rounded-md" /></div>
+                </div>
+              </div>
+
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                <p className="font-semibold text-slate-800">Webhooks &amp; Public API</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div><label className="block font-medium mb-1">Webhook URL</label><input value={integration.webhookUrl} onChange={(e) => setIntegration({ ...integration, webhookUrl: e.target.value })} placeholder="https://example.com/webhook" className="w-full px-3 py-2 border border-slate-200 rounded-md font-mono text-xs" /></div>
+                  <div><label className="block font-medium mb-1">Webhook Secret</label><input type="password" value={integration.webhookSecret} onChange={(e) => setIntegration({ ...integration, webhookSecret: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-md" /></div>
+                </div>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={integration.apiPublicEnabled} onChange={(e) => setIntegration({ ...integration, apiPublicEnabled: e.target.checked })} /> Enable public API key access</label>
+                <div><label className="block font-medium mb-1">Public API Token</label><input type="password" value={integration.apiPublicToken} onChange={(e) => setIntegration({ ...integration, apiPublicToken: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-md font-mono text-xs" /></div>
+              </div>
             </div>
           )}
 
