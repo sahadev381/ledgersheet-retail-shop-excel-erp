@@ -7,6 +7,7 @@ import {
   fetchInventoryAlerts,
   fetchJournalEntries,
   fetchLedger,
+  fetchSalesRegister,
   fetchItemProfit,
   fetchProfitLoss,
   fetchTdsRegister,
@@ -28,7 +29,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -45,6 +46,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'apaging', label: 'AP Aging' },
   { id: 'customerledger', label: 'Customer Ledger' },
   { id: 'supplierledger', label: 'Supplier Ledger' },
+  { id: 'vatsales', label: 'VAT Sales' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -112,6 +114,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [customerLedger, setCustomerLedger] = useState<{ opening: number; rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }>; closing: number } | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState('');
   const [supplierLedger, setSupplierLedger] = useState<{ opening: number; rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }>; closing: number } | null>(null);
+  const [vatSales, setVatSales] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -223,6 +226,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         }
         setSupplierLedger({ opening, rows, closing: rows.length ? rows[rows.length - 1].balance : opening });
       }
+      else if (tab === 'vatsales') setVatSales(await fetchSalesRegister({ from, to }));
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -348,6 +352,10 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ...supplierLedger.rows.map((r) => [r.dateAd, r.dateBs, r.voucherNo, r.narration, r.debit, r.credit, r.balance]),
         ['', '', '', 'Closing Balance', '', '', supplierLedger.closing],
       ], 'xlsx');
+    } else if (tab === 'vatsales' && vatSales) {
+      exportSheetFile('VAT Sales Detail', ['Date AD', 'Date BS', 'Invoice', 'Customer', 'Buyer PAN', 'Product', 'Tax Treatment', 'VAT Rate', 'Taxable', 'VAT', 'Total', 'Status'], (vatSales.rows ?? []).map((r: any) => [
+        r.date, r.dateBs, r.invoiceNo, r.customerName, r.buyerPan, `${r.sku} ${r.productName}`, r.taxTreatment, r.vatRate, r.taxableAmount, r.vatAmount, r.totalAmount, r.status,
+      ]), 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -902,6 +910,40 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                     </tr>
                   ))}
                   {supplierLedger.rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No ledger entries for this supplier in the period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'vatsales' && vatSales && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Taxable Sales" value={money(vatSales.totals?.taxableSales ?? 0)} />
+              <MetricCard label="Output VAT" value={money(vatSales.totals?.outputVat ?? 0)} tone="text-amber-700" />
+              <MetricCard label="Invoices" value={String(vatSales.totals?.count ?? vatSales.rows?.length ?? 0)} />
+              <MetricCard label="Gross Total" value={money(vatSales.totals?.grossTotal ?? 0)} />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Invoice</th><th className="px-3 py-2 font-medium">Customer / PAN</th><th className="px-3 py-2 font-medium">Product</th><th className="px-3 py-2 font-medium">Treatment</th><th className="px-3 py-2 font-medium text-right">Taxable</th><th className="px-3 py-2 font-medium text-right">VAT</th><th className="px-3 py-2 font-medium text-right">Total</th><th className="px-3 py-2 font-medium">Status</th>
+                </tr></thead>
+                <tbody>
+                  {(vatSales.rows ?? []).map((r: any) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono">{r.date}</span><span className="block text-[10px] text-slate-400">{r.dateBs}</span></td>
+                      <td className="px-3 py-2 font-mono text-slate-700">{r.invoiceNo}</td>
+                      <td className="px-3 py-2"><span className="text-slate-800">{r.customerName}</span><span className="block text-[10px] text-slate-400 font-mono">{r.buyerPan || '—'}</span></td>
+                      <td className="px-3 py-2 text-slate-700"><span className="font-mono text-slate-400 mr-1">{r.sku}</span>{r.productName}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{r.taxTreatment}<span className="block text-[10px] text-slate-400">{r.vatRate}%</span></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.taxableAmount)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.vatAmount)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{money(r.totalAmount)}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{r.status}</td>
+                    </tr>
+                  ))}
+                  {(vatSales.rows ?? []).length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-400">No VAT sales in this period.</td></tr>}
                 </tbody>
               </table>
             </div>
