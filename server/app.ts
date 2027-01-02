@@ -169,6 +169,34 @@ function validateUsername(username: string): string | null {
 export function createApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(), microphone=()');
+    next();
+  });
+
+  const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+  const authLimiter = (req: Request, res: Response, next: NextFunction) => {
+    const key = String(req.ip || req.socket.remoteAddress || 'unknown');
+    const now = Date.now();
+    const current = loginAttempts.get(key);
+    if (!current || current.resetAt <= now) {
+      loginAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 });
+      next();
+      return;
+    }
+    if (current.count >= 8) {
+      res.setHeader('Retry-After', '900');
+      res.status(429).json({ error: 'Too many login attempts. Try again later.' });
+      return;
+    }
+    current.count += 1;
+    next();
+  };
+
   app.use(express.json({ limit: '2mb' }));
 
   // ---------- Health ----------
@@ -211,7 +239,7 @@ export function createApp(): express.Express {
     res.status(201).json({ user: buildAuthUser({ id: uid, username, display_name: username }) });
   });
 
-  app.post('/api/auth/login', (req: Request, res: Response) => {
+  app.post('/api/auth/login', authLimiter, (req: Request, res: Response) => {
     const username = normalizeUsername(req.body?.username);
     const password = String(req.body?.password ?? '');
     const row = db
@@ -353,10 +381,12 @@ export function createApp(): express.Express {
   });
 
   // ---------- Database backup / restore (admin only) ----------
-  app.post('/api/admin/db/backup', requireSaasAdmin, (_req: Request, res: Response) => {
+  app.post('/api/admin/db/backup', requireSaasAdmin, (req: Request, res: Response) => {
     const daily = runDailyBackup();
     if (!daily) throw new HttpError(400, 'In-memory databases cannot be backed up.');
     const stat = fs.statSync(daily);
+    const actor = authUser(req);
+    recordAudit(actor.uid, { action: 'BACKUP_CREATED', entityType: 'database', refNo: path.basename(daily), summary: `Database backup created (${stat.size} bytes)`, actorRole: 'superadmin' });
     res.json({ ok: true, file: path.basename(daily), size: stat.size, createdAt: new Date(stat.mtimeMs).toISOString(), path: daily });
   });
   app.get('/api/admin/db/backups', requireSaasAdmin, (_req: Request, res: Response) => {
@@ -406,6 +436,8 @@ export function createApp(): express.Express {
     const safety = runDailyBackup() || path.join(dir, `pre-restore-${timestamp}.db`);
     fs.copyFileSync(staging, path.join(path.dirname(DB_PATH), '.restore-pending.db'));
 
+    const actor = authUser(req);
+    recordAudit(actor.uid, { action: 'RESTORE_STAGED', entityType: 'database', refNo: path.basename(staging), summary: `Database restore staged; safety backup ${path.basename(safety)}`, actorRole: 'superadmin' });
     res.json({ ok: true, restored: true, safetyBackup: path.basename(safety), restartRequired: true });
     setTimeout(() => process.exit(0), 250);
   });
