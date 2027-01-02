@@ -6,11 +6,12 @@ import {
   fetchItemProfit,
   fetchProfitLoss,
   fetchTdsRegister,
+  fetchTrialBalance,
   fetchVatReturn,
 } from '../lib/erpService';
 import { exportSheetFile } from '../lib/excelIO';
 import { waPhone } from './PartyLedgerModal';
-import { AgingReport, ItemProfitReport, ProfitLossReport } from '../types/accounting';
+import { AgingReport, ItemProfitReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
 import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
 import { REPORT_CATEGORIES, REPORT_REGISTRY, ReportCategory } from '../lib/reportRegistry';
 
@@ -20,10 +21,11 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
+  { id: 'trial', label: 'Trial Balance' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -71,6 +73,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [alerts, setAlerts] = useState<InventoryAlerts | null>(null);
   const [vat, setVat] = useState<any>(null);
   const [tds, setTds] = useState<any>(null);
+  const [trialBalance, setTrialBalance] = useState<TrialBalanceReport | null>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -96,6 +99,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     setError(null);
     try {
       if (tab === 'pl') setPl(await fetchProfitLoss({ from, to }));
+      else if (tab === 'trial') setTrialBalance(await fetchTrialBalance(to));
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -138,6 +142,11 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ...pl.expenses.map((r) => [`Expense — ${r.name}`, r.amount]),
         ['Gross Profit', pl.grossProfit],
         ['Net Profit', pl.netProfit],
+      ], 'xlsx');
+    } else if (tab === 'trial' && trialBalance) {
+      exportSheetFile('Trial Balance', ['Code', 'Account', 'Type', 'Debit', 'Credit'], [
+        ...trialBalance.rows.map((r) => [r.code, r.name, r.type, r.debit, r.credit]),
+        ['', 'TOTAL', '', trialBalance.totalDebit, trialBalance.totalCredit],
       ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -258,6 +267,35 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                 ))}
                 {pl.expenses.length === 0 && <p className="text-xs text-slate-400">No expenses in this period.</p>}
               </div>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'trial' && trialBalance && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+              <MetricCard label="Total Debit" value={money(trialBalance.totalDebit)} tone="text-slate-900" />
+              <MetricCard label="Total Credit" value={money(trialBalance.totalCredit)} tone="text-slate-900" />
+              <MetricCard label="Status" value={trialBalance.balanced ? 'Balanced' : 'Mismatch'} tone={trialBalance.balanced ? 'text-emerald-700' : 'text-red-600'} />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Code</th><th className="px-3 py-2 font-medium">Account</th><th className="px-3 py-2 font-medium">Type</th><th className="px-3 py-2 font-medium text-right">Debit</th><th className="px-3 py-2 font-medium text-right">Credit</th>
+                </tr></thead>
+                <tbody>
+                  {trialBalance.rows.map((r) => (
+                    <tr key={r.accountId} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 font-mono text-slate-400">{r.code}</td>
+                      <td className="px-3 py-2 font-medium text-slate-800">{r.name}</td>
+                      <td className="px-3 py-2 text-slate-500">{r.type}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.debit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.credit)}</td>
+                    </tr>
+                  ))}
+                  {trialBalance.rows.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-400">No accounts.</td></tr>}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
