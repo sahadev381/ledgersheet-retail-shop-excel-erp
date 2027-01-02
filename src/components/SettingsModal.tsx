@@ -170,6 +170,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
             </nav>
           </aside>
           <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-5 space-y-4">
+          {(activeTab === 'general' || activeTab === 'printing') && (
           <div>
             <label className="block font-medium text-slate-700 mb-1">Shop Name</label>
             <input
@@ -181,7 +182,9 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
             />
           </div>
-
+          )}
+ 
+          {(activeTab === 'general' || activeTab === 'printing') && (
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">PAN Number (9 digits)</label>
@@ -211,7 +214,10 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
               </p>
             </div>
           </div>
+          )}
 
+          {(activeTab === 'general' || activeTab === 'store') && (
+          <>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">Shop Phone / WhatsApp</label>
@@ -238,8 +244,10 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md focus:border-[#107c41] outline-none"
             />
           </div>
+          </>
+          )}
 
-          {(activeTab === 'fiscal' || activeTab === 'general') && (
+          {activeTab === 'fiscal' && (
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <span>
@@ -258,6 +266,17 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
                   <p className="text-[10px] text-slate-500">End month</p>
                   <p className="font-semibold text-slate-800">Ashad (BS 3)</p>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'printing' && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+              <p className="font-semibold text-slate-800">Invoice &amp; Print</p>
+              <p className="text-[11px] text-slate-500">Bill number prefix is configured in this tab. Thermal/PDF print templates are managed in Bill Designer.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-white border border-slate-200 rounded-md px-3 py-2"><p className="text-[10px] text-slate-500">Default print size</p><p className="font-semibold text-slate-800">A4 / POS 80mm</p></div>
+                <div className="bg-white border border-slate-200 rounded-md px-3 py-2"><p className="text-[10px] text-slate-500">Template</p><p className="font-semibold text-slate-800">Bill Designer</p></div>
               </div>
             </div>
           )}
@@ -330,7 +349,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
           </div>
           )}
 
-          {(activeTab === 'store' || activeTab === 'general') && (
+          {activeTab === 'store' && (
           <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
@@ -377,7 +396,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
           </div>
           )}
 
-          {(activeTab === 'staff' || activeTab === 'general') && canSeeStaff && (
+          {activeTab === 'staff' && canSeeStaff && (
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
               <p className="font-semibold text-slate-800">Staff Accounts</p>
               <p className="text-[11px] text-slate-500">
@@ -434,7 +453,7 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
             </div>
           )}
 
-          {(activeTab === 'data' || activeTab === 'general') && (
+          {activeTab === 'data' && (
           <div className="pt-3 border-t border-slate-200 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
