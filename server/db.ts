@@ -1030,6 +1030,16 @@ db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase8_
 db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase9_bugfixes', ?)").run(
   new Date().toISOString()
 );
+db.exec(`
+  CREATE TABLE IF NOT EXISTS fiscal_year_locks (
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    fiscal_year INTEGER NOT NULL,
+    locked_at TEXT NOT NULL,
+    locked_by TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (owner_id, fiscal_year)
+  );
+`);
+
 db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase10_tax_filing_calendar', ?)").run(
   new Date().toISOString()
 );

@@ -16,11 +16,14 @@ import {
   fetchCashBook,
   fetchCashFlow,
   fetchFilingCalendar,
+  fetchFiscalLocks,
   markTaxFiled,
+  setFiscalLock,
   fetchTrialBalance,
   fetchVatReturn,
 } from '../lib/erpService';
 import { exportSheetFile } from '../lib/excelIO';
+import { fiscalYearStartBs } from '../lib/nepaliDate';
 import { waPhone } from './PartyLedgerModal';
 import { AccountBalance, AgingReport, BalanceSheetReport, CashBookReport, ItemProfitReport, JournalEntry, LedgerReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
 import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
@@ -32,7 +35,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'etds' | 'irdpack' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'etds' | 'irdpack' | 'fiscallock' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -56,6 +59,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'anusuchi13', label: 'Anusuchi 13' },
   { id: 'etds', label: 'eTDS Return' },
   { id: 'irdpack', label: 'IRD Filing Pack' },
+  { id: 'fiscallock', label: 'FY Lock' },
   { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
@@ -131,6 +135,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [anusuchi13, setAnusuchi13] = useState<any>(null);
   const [etdsReturn, setEtdsReturn] = useState<any>(null);
   const [irdPack, setIrdPack] = useState<any>(null);
+  const [fiscalLocks, setFiscalLocks] = useState<any>(null);
   const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
@@ -285,6 +290,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         checkSeries('Purchases', (purchases.rows ?? []).map((r: any) => r.supplierInvoiceNo || r.poNo));
         setIrdPack({ vatReturn, sales, purchases, buyers, suppliers, cancelledSales, cancelledPurchases, sequenceGaps });
       }
+      else if (tab === 'fiscallock') setFiscalLocks(await fetchFiscalLocks());
       else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
@@ -471,6 +477,8 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ['Cancelled', 'Sales', irdPack.cancelledSales?.length ?? 0],
         ['Cancelled', 'Purchases', irdPack.cancelledPurchases?.length ?? 0],
       ], 'xlsx');
+    } else if (tab === 'fiscallock' && fiscalLocks) {
+      exportSheetFile('Fiscal Locks Continuity', ['Fiscal Year', 'Locked At', 'Locked By'], (fiscalLocks.locks ?? []).map((r: any) => [r.fiscalYear, r.lockedAt, r.lockedBy]));
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -1332,6 +1340,36 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                 <h4 className="text-xs font-bold text-slate-800 mb-2">खरिद खाता — summary</h4>
                 <p className="text-xs text-slate-600">{irdPack.purchases?.totals?.count ?? 0} received documents · Taxable {money(irdPack.purchases?.totals?.taxablePurchases ?? 0)} · Input VAT {money(irdPack.purchases?.totals?.inputVatEligible ?? 0)}</p>
                 <p className="mt-2 text-[11px] text-slate-400">Use Kharid Khata tab for the full Rule 23 print register.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'fiscallock' && fiscalLocks && (
+          <div>
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Fiscal Year Locks</h3>
+                <p className="text-[11.5px] text-slate-500 mb-3">Locked FY मा dated financial posting block हुन्छ।</p>
+                {[0, 1, 2].map((offset) => {
+                  const fy = (fiscalYearStartBs(todayIso()) ?? 2083) - offset;
+                  const lock = (fiscalLocks.locks ?? []).find((l: any) => l.fiscalYear === fy);
+                  return (
+                    <div key={fy} className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 last:border-0 text-xs">
+                      <span>FY {fy}/{String(fy + 1).slice(2)} {lock ? <b className="text-red-600">Locked</b> : <span className="text-slate-400">Open</span>}</span>
+                      <button type="button" onClick={async () => { if (!window.confirm(`${lock ? 'Unlock' : 'Lock'} FY ${fy}/${String(fy + 1).slice(2)}?`)) return; try { await setFiscalLock(fy, !lock); setFiscalLocks(await fetchFiscalLocks()); } catch (e) { setError(e instanceof Error ? e.message : 'Could not change fiscal lock.'); } }} className={`px-2.5 py-1 rounded-md text-[11px] font-semibold text-white ${lock ? 'bg-slate-600' : 'bg-red-600'}`}>{lock ? 'Unlock' : 'Lock'}</button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <h3 className="text-xs font-bold text-slate-800 mb-2">Document Continuity</h3>
+                {(fiscalLocks.continuity?.gaps ?? []).length === 0 ? <p className="text-xs text-emerald-700">✓ No gaps detected in sales/purchase series.</p> : (
+                  <ul className="text-xs text-amber-700 space-y-1">{(fiscalLocks.continuity.gaps ?? []).map((g: any) => <li key={g.series}>• {g.series}: highest {g.highest}, missing {g.missingCount} ({(g.missing ?? []).join(', ')})</li>)}</ul>
+                )}
+                <div className="mt-3 space-y-1">
+                  {(fiscalLocks.continuity?.sequences ?? []).map((s: any) => <div key={`${s.docType}-${s.fiscalYear}`} className="flex justify-between text-[11px] text-slate-600"><span>{s.docType} FY {s.fiscalYear}</span><span className="tabular-nums">Highest {s.highestIssued}</span></div>)}
+                </div>
               </div>
             </div>
           </div>

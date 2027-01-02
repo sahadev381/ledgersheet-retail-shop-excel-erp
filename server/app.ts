@@ -102,8 +102,12 @@ import {
   getAccountingSummary,
   getAgingReport,
   getBalanceSheetReport,
+  getDocumentContinuity,
   getFilingCalendar,
+  isFiscalYearLocked,
+  listFiscalLocks,
   markTaxFiled,
+  setFiscalLock,
   getCashBookReport,
   getCashFlowReport,
   getJournalEntry,
@@ -483,6 +487,31 @@ export function createApp(): express.Express {
       res.status(403).json({
         error: 'Your LedgerSheet trial/subscription has ended — this shop is read-only. Contact support to activate.',
       });
+      return;
+    }
+    next();
+  });
+
+  // Fiscal-year lock: block financial mutations dated in a locked FY.
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' || req.path === '/auth/logout' || req.path.startsWith('/accounting/fiscal-locks')) {
+      next();
+      return;
+    }
+    const user = getUserFromRequest(req);
+    if (!user) { next(); return; }
+    const dates: string[] = [];
+    const collect = (value: unknown) => {
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value)) { value.forEach(collect); return; }
+      for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+        if (['date', 'dateAd', 'date_ad', 'chequeDate', 'issueDate'].includes(key) && typeof v === 'string' && v) dates.push(v);
+        else collect(v);
+      }
+    };
+    collect(req.body);
+    if (dates.some((d) => isFiscalYearLocked(user.uid, d))) {
+      res.status(403).json({ error: 'This fiscal year is locked. Unlock it from Settings → Fiscal & VAT before posting into it.' });
       return;
     }
     next();
@@ -1042,6 +1071,14 @@ export function createApp(): express.Express {
 
   app.get('/api/accounting/balance-sheet', (req: Request, res: Response) => {
     res.json(getBalanceSheetReport(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.get('/api/accounting/fiscal-locks', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json({ locks: listFiscalLocks(authUser(req).uid), continuity: getDocumentContinuity(authUser(req).uid) });
+  });
+  app.post('/api/accounting/fiscal-locks', requireRole('owner'), (req: Request, res: Response) => {
+    const user = authUser(req);
+    res.json(setFiscalLock(user.uid, Number(req.body?.fiscalYear), Boolean(req.body?.locked), user.username));
   });
 
   app.get('/api/accounting/filing-calendar', (req: Request, res: Response) => {

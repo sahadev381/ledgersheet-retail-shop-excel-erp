@@ -1182,6 +1182,64 @@ export function markTaxFiled(uid: string, periodBs: string, taxType: string, fil
   return { ok: true, periodBs: period, taxType: type, filedAt: nowIso(), dueAd };
 }
 
+export function listFiscalLocks(uid: string) {
+  ensureLedgerReady(uid);
+  const rows = db.prepare('SELECT fiscal_year, locked_at, locked_by FROM fiscal_year_locks WHERE owner_id = ? ORDER BY fiscal_year DESC').all(uid) as unknown as Array<{ fiscal_year: number; locked_at: string; locked_by: string }>;
+  return rows.map((r) => ({ fiscalYear: r.fiscal_year, lockedAt: r.locked_at, lockedBy: r.locked_by }));
+}
+
+export function setFiscalLock(uid: string, fiscalYear: number, locked: boolean, lockedBy = '') {
+  ensureLedgerReady(uid);
+  const fy = Math.round(Number(fiscalYear));
+  if (!fy || fy < 2000 || fy > 2100) throw new HttpError(400, 'Valid fiscal year start (BS) is required.');
+  if (locked) {
+    db.prepare('INSERT INTO fiscal_year_locks (owner_id, fiscal_year, locked_at, locked_by) VALUES (?, ?, ?, ?) ON CONFLICT(owner_id, fiscal_year) DO UPDATE SET locked_at=excluded.locked_at, locked_by=excluded.locked_by').run(uid, fy, nowIso(), lockedBy);
+  } else {
+    db.prepare('DELETE FROM fiscal_year_locks WHERE owner_id = ? AND fiscal_year = ?').run(uid, fy);
+  }
+  return { ok: true, fiscalYear: fy, locked };
+}
+
+export function isFiscalYearLocked(uid: string, dateAd?: string | null): boolean {
+  if (!dateAd) return false;
+  const fy = fiscalYearStartBs(dateAd);
+  if (!fy) return false;
+  const row = db.prepare('SELECT fiscal_year FROM fiscal_year_locks WHERE owner_id = ? AND fiscal_year = ?').get(uid, fy);
+  return Boolean(row);
+}
+
+export function getDocumentContinuity(uid: string) {
+  ensureLedgerReady(uid);
+  const seriesRows = db.prepare('SELECT doc_type, fiscal_year, next_number FROM doc_sequences WHERE owner_id = ? ORDER BY fiscal_year DESC, doc_type').all(uid) as unknown as Array<{ doc_type: string; fiscal_year: number; next_number: number }>;
+  const collectGaps = (label: string, docs: string[]) => {
+    const groups = new Map<string, number[]>();
+    for (const doc of docs) {
+      const m = String(doc).match(/^(.*?)(\d+)$/);
+      if (!m) continue;
+      const arr = groups.get(m[1]) ?? [];
+      arr.push(Number(m[2]));
+      groups.set(m[1], arr);
+    }
+    const out: Array<Record<string, unknown>> = [];
+    for (const [prefix, nums] of groups.entries()) {
+      const uniq = [...new Set(nums)].sort((a, b) => a - b);
+      const missing: number[] = [];
+      for (let n = uniq[0]; n <= uniq[uniq.length - 1]; n += 1) if (!uniq.includes(n)) missing.push(n);
+      out.push({ series: `${label} ${prefix}`, highest: uniq[uniq.length - 1], onRecord: uniq.length, missingCount: missing.length, missing: missing.slice(0, 50) });
+    }
+    return out;
+  };
+  const sales = db.prepare('SELECT invoice_no FROM sales WHERE owner_id = ?').all(uid) as unknown as Array<{ invoice_no: string }>;
+  const purchases = db.prepare('SELECT po_no, supplier_invoice_no FROM purchases WHERE owner_id = ?').all(uid) as unknown as Array<{ po_no: string; supplier_invoice_no: string }>;
+  return {
+    sequences: seriesRows.map((r) => ({ docType: r.doc_type, fiscalYear: r.fiscal_year, nextNumber: r.next_number, highestIssued: r.next_number - 1 })),
+    gaps: [
+      ...collectGaps('Sales', sales.map((r) => r.invoice_no)),
+      ...collectGaps('Purchases', purchases.map((r) => r.supplier_invoice_no || r.po_no)),
+    ],
+  };
+}
+
 export function getTdsSections(uid: string, asOf?: string | null) {
   ensureLedgerReady(uid);
   const date = asOf ?? todayIso();

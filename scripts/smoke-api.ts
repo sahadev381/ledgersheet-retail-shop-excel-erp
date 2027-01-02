@@ -1084,6 +1084,18 @@ try {
     eq(r.status, 200, 'mark tax filed succeeds');
     r = await c3.call('GET', '/api/accounting/filing-calendar');
     eq(r.data.rows.find((x: any) => x.id === firstFiling.id)?.status, 'Filed', 'marked filing persists');
+    r = await c3.call('POST', '/api/accounting/fiscal-locks', { fiscalYear: 2080, locked: true });
+    eq(r.status, 200, 'fiscal year lock succeeds');
+    r = await c3.call('POST', '/api/expenses', { refNo: 'LOCKED-1', date: '2024-01-15', category: 'Utilities', description: 'Locked FY expense', amount: 10, paymentMethod: 'Cash' });
+    eq(r.status, 403, 'locked fiscal year blocks dated posting');
+    r = await c3.call('POST', '/api/accounting/fiscal-locks', { fiscalYear: 2080, locked: false });
+    eq(r.status, 200, 'fiscal year unlock succeeds');
+    r = await c3.call('POST', '/api/expenses', { refNo: 'LOCKED-1', date: '2024-01-15', category: 'Utilities', description: 'Unlocked FY expense', amount: 10, paymentMethod: 'Cash' });
+    eq(r.status, 201, 'unlocked fiscal year allows posting again');
+    if (r.status === 201) await c3.call('DELETE', `/api/expenses/${r.data.id}`);
+    r = await c3.call('GET', '/api/accounting/fiscal-locks');
+    eq(r.status, 200, 'fiscal locks + continuity endpoint 200');
+    ok(Array.isArray(r.data.continuity?.gaps), 'document continuity gaps returned');
 
     // Deleting a sale purges its journals and stock moves -> trial balance restored
     const beforeDelete = await summaryOf(c3);

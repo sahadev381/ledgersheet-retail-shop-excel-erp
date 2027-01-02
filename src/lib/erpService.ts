@@ -507,6 +507,14 @@ export function markTaxFiled(periodBs: string, taxType: string): Promise<any> {
   return apiRequest('/accounting/filing-calendar/mark-filed', { method: 'POST', body: { periodBs, taxType } });
 }
 
+export function fetchFiscalLocks(): Promise<any> {
+  return apiRequest('/accounting/fiscal-locks');
+}
+
+export function setFiscalLock(fiscalYear: number, locked: boolean): Promise<any> {
+  return apiRequest('/accounting/fiscal-locks', { method: 'POST', body: { fiscalYear, locked } });
+}
+
 export function fetchCashFlow(filter: DateRangeFilter = {}): Promise<any> {
   return apiRequest(`/accounting/cash-flow${buildQuery({ ...filter })}`);
 }
