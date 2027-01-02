@@ -499,6 +499,14 @@ export function fetchBalanceSheet(asOf?: string | null): Promise<BalanceSheetRep
   return apiRequest<BalanceSheetReport>(`/accounting/balance-sheet${buildQuery({ asOf })}`);
 }
 
+export function fetchFilingCalendar(fy?: number): Promise<any> {
+  return apiRequest(`/accounting/filing-calendar${fy ? `?fy=${fy}` : ''}`);
+}
+
+export function markTaxFiled(periodBs: string, taxType: string): Promise<any> {
+  return apiRequest('/accounting/filing-calendar/mark-filed', { method: 'POST', body: { periodBs, taxType } });
+}
+
 export function fetchCashFlow(filter: DateRangeFilter = {}): Promise<any> {
   return apiRequest(`/accounting/cash-flow${buildQuery({ ...filter })}`);
 }

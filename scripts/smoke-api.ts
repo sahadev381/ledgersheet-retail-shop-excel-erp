@@ -1075,6 +1075,15 @@ try {
     eq(r.data.balanced, true, 'cash flow ties opening to closing cash');
     eq(r.data.openingCash, 0, 'cash flow opening cash before period');
     ok(Math.abs(r.data.closingCash - r.data.netCashChange) < 0.005, 'cash flow net change arithmetic');
+    r = await c3.call('GET', '/api/accounting/filing-calendar');
+    eq(r.status, 200, 'filing calendar endpoint 200');
+    eq(r.data.rows.length, 24, 'filing calendar has 12 VAT + 12 TDS rows for FY');
+    ok(r.data.rows.every((x: any) => x.periodBs && x.dueBs && x.status), 'filing calendar rows have due/status');
+    const firstFiling = r.data.rows[0];
+    r = await c3.call('POST', '/api/accounting/filing-calendar/mark-filed', { periodBs: firstFiling.periodBs, taxType: firstFiling.taxType });
+    eq(r.status, 200, 'mark tax filed succeeds');
+    r = await c3.call('GET', '/api/accounting/filing-calendar');
+    eq(r.data.rows.find((x: any) => x.id === firstFiling.id)?.status, 'Filed', 'marked filing persists');
 
     // Deleting a sale purges its journals and stock moves -> trial balance restored
     const beforeDelete = await summaryOf(c3);

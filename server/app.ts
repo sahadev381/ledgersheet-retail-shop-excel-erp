@@ -102,6 +102,8 @@ import {
   getAccountingSummary,
   getAgingReport,
   getBalanceSheetReport,
+  getFilingCalendar,
+  markTaxFiled,
   getCashBookReport,
   getCashFlowReport,
   getJournalEntry,
@@ -1040,6 +1042,14 @@ export function createApp(): express.Express {
 
   app.get('/api/accounting/balance-sheet', (req: Request, res: Response) => {
     res.json(getBalanceSheetReport(authUser(req).uid, queryDate(req.query.asOf, 'asOf')));
+  });
+
+  app.get('/api/accounting/filing-calendar', (req: Request, res: Response) => {
+    res.json(getFilingCalendar(authUser(req).uid, Number(req.query.fy) || undefined));
+  });
+  app.post('/api/accounting/filing-calendar/mark-filed', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    const user = authUser(req);
+    res.json(markTaxFiled(user.uid, String(req.body?.periodBs ?? ''), String(req.body?.taxType ?? ''), user.username));
   });
 
   app.get('/api/accounting/cash-flow', (req: Request, res: Response) => {

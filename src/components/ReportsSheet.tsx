@@ -14,6 +14,8 @@ import {
   fetchBalanceSheet,
   fetchCashBook,
   fetchCashFlow,
+  fetchFilingCalendar,
+  markTaxFiled,
   fetchTrialBalance,
   fetchVatReturn,
 } from '../lib/erpService';
@@ -29,7 +31,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -47,6 +49,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'customerledger', label: 'Customer Ledger' },
   { id: 'supplierledger', label: 'Supplier Ledger' },
   { id: 'vatsales', label: 'VAT Sales' },
+  { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -115,6 +118,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [selectedSupplier, setSelectedSupplier] = useState('');
   const [supplierLedger, setSupplierLedger] = useState<{ opening: number; rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }>; closing: number } | null>(null);
   const [vatSales, setVatSales] = useState<any>(null);
+  const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -227,6 +231,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         setSupplierLedger({ opening, rows, closing: rows.length ? rows[rows.length - 1].balance : opening });
       }
       else if (tab === 'vatsales') setVatSales(await fetchSalesRegister({ from, to }));
+      else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -355,6 +360,10 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     } else if (tab === 'vatsales' && vatSales) {
       exportSheetFile('VAT Sales Detail', ['Date AD', 'Date BS', 'Invoice', 'Customer', 'Buyer PAN', 'Product', 'Tax Treatment', 'VAT Rate', 'Taxable', 'VAT', 'Total', 'Status'], (vatSales.rows ?? []).map((r: any) => [
         r.date, r.dateBs, r.invoiceNo, r.customerName, r.buyerPan, `${r.sku} ${r.productName}`, r.taxTreatment, r.vatRate, r.taxableAmount, r.vatAmount, r.totalAmount, r.status,
+      ]), 'xlsx');
+    } else if (tab === 'filings' && filings) {
+      exportSheetFile('Filing Calendar', ['Period', 'Tax', 'Due BS', 'Due AD', 'Amount', 'Status', 'Filed At'], (filings.rows ?? []).map((r: any) => [
+        r.label, r.taxType, r.dueBs, r.dueAd, r.amount, r.status, r.filedAt || '',
       ]), 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -944,6 +953,40 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                     </tr>
                   ))}
                   {(vatSales.rows ?? []).length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-400">No VAT sales in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'filings' && filings && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Fiscal Year" value={filings.fiscalYear ?? '—'} />
+              <MetricCard label="Due" value={String((filings.rows ?? []).filter((r: any) => r.status === 'Due').length)} tone="text-amber-700" />
+              <MetricCard label="Overdue" value={String((filings.rows ?? []).filter((r: any) => r.status === 'Overdue').length)} tone="text-red-600" />
+              <MetricCard label="Filed" value={String((filings.rows ?? []).filter((r: any) => r.status === 'Filed').length)} tone="text-emerald-700" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Period</th><th className="px-3 py-2 font-medium">Tax</th><th className="px-3 py-2 font-medium">Due Date</th><th className="px-3 py-2 font-medium text-right">Amount</th><th className="px-3 py-2 font-medium">Status</th><th className="px-3 py-2 font-medium text-right">Action</th>
+                </tr></thead>
+                <tbody>
+                  {(filings.rows ?? []).map((r: any) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 font-medium text-slate-800">{r.label}</td>
+                      <td className="px-3 py-2">{r.taxType}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{r.dueBs}<span className="block text-[10px] text-slate-400">{r.dueAd}</span></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.amount)}</td>
+                      <td className="px-3 py-2"><span className={r.status === 'Filed' ? 'text-emerald-700 font-semibold' : r.status === 'Overdue' ? 'text-red-600 font-semibold' : r.status === 'Due' ? 'text-amber-700 font-semibold' : 'text-slate-500'}>{r.status}</span></td>
+                      <td className="px-3 py-2 text-right">
+                        {!r.filedAt && (
+                          <button type="button" onClick={async () => { if (!window.confirm(`Mark ${r.taxType} for ${r.label} as filed?`)) return; try { await markTaxFiled(r.periodBs, r.taxType); setFilings(await fetchFilingCalendar()); } catch (e) { setError(e instanceof Error ? e.message : 'Could not mark filed.'); } }} className="px-2.5 py-1 text-[11px] font-semibold text-white bg-[#107c41] rounded-md">Mark filed</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

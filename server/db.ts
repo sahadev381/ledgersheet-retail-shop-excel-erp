@@ -1009,6 +1009,18 @@ db.exec(`
   );
 `);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tax_filings (
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    period_bs TEXT NOT NULL,
+    tax_type TEXT NOT NULL,
+    due_date_ad TEXT NOT NULL DEFAULT '',
+    filed_at TEXT NOT NULL DEFAULT '',
+    filed_by TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (owner_id, period_bs, tax_type)
+  );
+`);
+
 db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase7_karobar_parity', ?)").run(
   new Date().toISOString()
 );
@@ -1016,6 +1028,9 @@ db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase8_
   new Date().toISOString()
 );
 db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase9_bugfixes', ?)").run(
+  new Date().toISOString()
+);
+db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase10_tax_filing_calendar', ?)").run(
   new Date().toISOString()
 );
 

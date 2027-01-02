@@ -1,6 +1,6 @@
 // Phase 2 accounting reports: journal book, ledger, trial balance, P&L,
 // balance sheet, cash/bank book, AR/AP aging and stock valuation.
-import { adToBs, bsToAd, fiscalYearOf, fiscalYearStartBs } from '../src/lib/nepaliDate.ts';
+import { adToBs, BS_MONTHS, bsToAd, fiscalYearOf, fiscalYearStartBs } from '../src/lib/nepaliDate.ts';
 import { todayIso } from '../src/types/erp.ts';
 import { db, nowIso } from './db.ts';
 import { accountIdFor, ensureLedgerReady, round2 } from './accountingRepo.ts';
@@ -1118,6 +1118,68 @@ export function getVatReturnReport(uid: string, filter: { from: string; to: stri
       tiesToGl: Math.abs(outputDiff) < 0.005 && Math.abs(inputDiff) < 0.005,
     },
   };
+}
+
+export function getFilingCalendar(uid: string, fyStart?: number) {
+  ensureLedgerReady(uid);
+  const fy = fyStart && Number.isFinite(fyStart) ? Math.round(fyStart) : (fiscalYearStartBs(todayIso()) || 2083);
+  const order = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+  const filedRows = db.prepare('SELECT period_bs, tax_type, filed_at FROM tax_filings WHERE owner_id = ?').all(uid) as unknown as Array<{ period_bs: string; tax_type: string; filed_at: string }>;
+  const filed = new Map(filedRows.map((r) => [`${r.period_bs}:${r.tax_type}`, r.filed_at]));
+  const today = todayIso();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const rows: Array<Record<string, unknown>> = [];
+
+  for (let idx = 0; idx < order.length; idx += 1) {
+    const bsMonth = order[idx];
+    const bsYear = bsMonth <= 3 ? fy + 1 : fy;
+    const periodBs = `${bsYear}-${pad(bsMonth)}`;
+    const nextMonth = order[idx + 1] ?? 4;
+    const nextYear = idx === order.length - 1 ? fy + 1 : (nextMonth <= 3 ? fy + 1 : fy);
+    const from = bsToAd(`${periodBs}-01`);
+    const nextStart = bsToAd(`${nextYear}-${pad(nextMonth)}-01`);
+    if (!from || !nextStart) continue;
+    const nextDate = new Date(`${nextStart}T00:00:00Z`);
+    nextDate.setUTCDate(nextDate.getUTCDate() - 1);
+    const to = nextDate.toISOString().slice(0, 10);
+    const dueBs = `${nextYear}-${pad(nextMonth)}-25`;
+    const dueAd = bsToAd(dueBs) || '';
+    const label = `${BS_MONTHS[bsMonth - 1]} ${bsYear}`;
+    const vat = getVatReturnReport(uid, { from, to, periodType: 'monthly' });
+    const tds = getTdsRegisterReport(uid, { from, to });
+
+    const addRow = (taxType: string, amount: number, extra: Record<string, unknown>) => {
+      const key = `${periodBs}:${taxType}`;
+      const filedAt = filed.get(key) || '';
+      const status = filedAt ? 'Filed' : Math.abs(amount) <= 0.005 ? 'Nil' : dueAd && dueAd < today ? 'Overdue' : 'Due';
+      rows.push({
+        id: key, periodBs, label, taxType, dueBs, dueAd, amount: round2(amount), status, filedAt,
+        ...extra,
+      });
+    };
+    addRow('VAT', vat.netVatPayable, { outputVat: vat.sales.netOutputVat, inputVat: vat.purchases.netInputVat });
+    addRow('TDS', tds.totalTds, { withheld: tds.totalTds, payableBalance: tds.payable.balance });
+  }
+
+  return { fiscalYear: `${fy}/${String(fy + 1).slice(2)}`, fyStart: fy, rows };
+}
+
+export function markTaxFiled(uid: string, periodBs: string, taxType: string, filedBy = '') {
+  ensureLedgerReady(uid);
+  const period = String(periodBs || '').trim();
+  const type = String(taxType || '').trim().toUpperCase();
+  if (!/^\d{4}-\d{2}$/.test(period) || !['VAT', 'TDS'].includes(type)) {
+    throw new HttpError(400, 'Valid periodBs (YYYY-MM) and taxType (VAT/TDS) are required.');
+  }
+  const cal = getFilingCalendar(uid);
+  const row = cal.rows.find((r) => r.periodBs === period && r.taxType === type) as { dueAd?: string } | undefined;
+  const dueAd = String(row?.dueAd ?? '');
+  db.prepare(
+    `INSERT INTO tax_filings (owner_id, period_bs, tax_type, due_date_ad, filed_at, filed_by)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(owner_id, period_bs, tax_type) DO UPDATE SET due_date_ad=excluded.due_date_ad, filed_at=excluded.filed_at, filed_by=excluded.filed_by`
+  ).run(uid, period, type, dueAd, nowIso(), filedBy);
+  return { ok: true, periodBs: period, taxType: type, filedAt: nowIso(), dueAd };
 }
 
 export function getTdsSections(uid: string, asOf?: string | null) {
