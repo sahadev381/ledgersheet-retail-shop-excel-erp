@@ -27,7 +27,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -40,6 +40,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'cashbook', label: 'Cash Book' },
   { id: 'bankbook', label: 'Bank Book' },
   { id: 'arsummary', label: 'AR Summary' },
+  { id: 'apsummary', label: 'AP Summary' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -100,6 +101,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [bankBook, setBankBook] = useState<CashBookReport | null>(null);
   const [bankAccountId, setBankAccountId] = useState('');
   const [arSummary, setArSummary] = useState<AgingReport | null>(null);
+  const [apSummary, setApSummary] = useState<AgingReport | null>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -157,6 +159,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         setBankBook(await fetchCashBook({ accountId: selectedId || null, from, to }));
       }
       else if (tab === 'arsummary') setArSummary(await fetchAgingReport('customer', to));
+      else if (tab === 'apsummary') setApSummary(await fetchAgingReport('supplier', to));
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -260,6 +263,10 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       ], 'xlsx');
     } else if (tab === 'arsummary' && arSummary) {
       exportSheetFile('AR Summary', ['Customer', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], arSummary.parties.map((p) => [
+        p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
+      ]), 'xlsx');
+    } else if (tab === 'apsummary' && apSummary) {
+      exportSheetFile('AP Summary', ['Supplier', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], apSummary.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
       ]), 'xlsx');
     } else if (tab === 'aging' && aging) {
@@ -674,6 +681,38 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                     </tr>
                   ))}
                   {arSummary.parties.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">No customer receivables.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'apsummary' && apSummary && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Total Payable" value={money(apSummary.total)} tone="text-amber-700" />
+              <MetricCard label="Suppliers" value={String(apSummary.parties.length)} />
+              <MetricCard label="Open Bills" value={String(apSummary.parties.reduce((s, p) => s + p.invoiceCount, 0))} />
+              <MetricCard label="Overdue 90+" value={money(apSummary.buckets['90+'])} tone="text-red-600" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Supplier</th><th className="px-3 py-2 font-medium text-right">Bills</th><th className="px-3 py-2 font-medium text-right">0–30</th><th className="px-3 py-2 font-medium text-right">31–60</th><th className="px-3 py-2 font-medium text-right">61–90</th><th className="px-3 py-2 font-medium text-right">90+</th><th className="px-3 py-2 font-medium text-right">Total Due</th>
+                </tr></thead>
+                <tbody>
+                  {apSummary.parties.map((p) => (
+                    <tr key={p.partyName} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 font-medium text-slate-800">{p.partyName}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{p.invoiceCount}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['0-30'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['31-60'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['61-90'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(p.buckets['90+'])}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold">{money(p.total)}</td>
+                    </tr>
+                  ))}
+                  {apSummary.parties.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">No supplier payables.</td></tr>}
                 </tbody>
               </table>
             </div>
