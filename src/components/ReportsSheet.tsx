@@ -32,7 +32,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'etds' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -54,6 +54,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'kharid', label: 'Kharid Khata' },
   { id: 'anusuchi10', label: 'Anusuchi 10' },
   { id: 'anusuchi13', label: 'Anusuchi 13' },
+  { id: 'etds', label: 'eTDS Return' },
   { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
@@ -127,6 +128,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [kharidPurchases, setKharidPurchases] = useState<any>(null);
   const [anusuchi10, setAnusuchi10] = useState<any>(null);
   const [anusuchi13, setAnusuchi13] = useState<any>(null);
+  const [etdsReturn, setEtdsReturn] = useState<any>(null);
   const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
@@ -249,6 +251,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         const suppliers = (purchases.rows ?? []).filter((r: any) => r.status === 'Received' && Number(r.totalCost || 0) >= 100000);
         setAnusuchi13({ buyers, suppliers });
       }
+      else if (tab === 'etds') setEtdsReturn(await fetchTdsRegister({ from, to }));
       else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
@@ -417,6 +420,10 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ...(anusuchi13.buyers ?? []).map((r: any) => ['Buyer', r.dateBs || r.date, r.invoiceNo, r.customerName, r.buyerPan, r.totalAmount]),
         ...(anusuchi13.suppliers ?? []).map((r: any) => ['Supplier', r.dateBs || r.date, r.supplierInvoiceNo || r.poNo, r.supplierName, r.supplierPan, r.totalCost]),
       ], 'xlsx');
+    } else if (tab === 'etds' && etdsReturn) {
+      exportSheetFile('eTDS Return', ['Ref', 'Date AD', 'Date BS', 'Category', 'Description', 'Vendor', 'Vendor PAN', 'Gross', 'TDS Section', 'Rate', 'TDS', 'Net Paid'], (etdsReturn.rows ?? []).map((r: any) => [
+        r.refNo, r.date, r.dateBs, r.category, r.description, r.vendorName, r.vendorPan, r.grossAmount, r.tdsLabel || r.tdsSection, r.tdsRate, r.tdsAmount, r.netPaid,
+      ]), 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -1194,6 +1201,44 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                 </table>
               </div>
             ))}
+          </div>
+        )}
+
+        {!loading && tab === 'etds' && etdsReturn && (
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div><h3 className="text-sm font-bold text-slate-900">eTDS Return</h3><p className="text-[11px] text-slate-500">Period withholding detail for IRD eTDS filing · {shopName}</p></div>
+              <button type="button" onClick={() => window.print()} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] rounded-md">Print</button>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+              <MetricCard label="Gross Payments" value={money(etdsReturn.totalGross ?? 0)} />
+              <MetricCard label="TDS Withheld" value={money(etdsReturn.totalTds ?? 0)} tone="text-amber-700" />
+              <MetricCard label="Net Paid" value={money(etdsReturn.totalNet ?? 0)} />
+              <MetricCard label="Deposited" value={money(etdsReturn.payable?.deposited ?? 0)} tone="text-emerald-700" />
+              <MetricCard label="Payable Balance" value={money(etdsReturn.payable?.balance ?? 0)} tone="text-red-600" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Ref</th><th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Vendor / PAN</th><th className="px-3 py-2 font-medium">Section</th><th className="px-3 py-2 font-medium text-right">Rate</th><th className="px-3 py-2 font-medium text-right">Gross</th><th className="px-3 py-2 font-medium text-right">TDS</th><th className="px-3 py-2 font-medium text-right">Net Paid</th>
+                </tr></thead>
+                <tbody>
+                  {(etdsReturn.rows ?? []).map((r: any) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 font-mono text-slate-700">{r.refNo}</td>
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono">{r.date}</span><span className="block text-[10px] text-slate-400">{r.dateBs}</span></td>
+                      <td className="px-3 py-2"><span className="text-slate-800">{r.vendorName || r.description}</span><span className="block text-[10px] text-slate-400 font-mono">{r.vendorPan || r.category || '—'}</span></td>
+                      <td className="px-3 py-2">{r.tdsLabel || r.tdsSection || '—'}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.tdsRate ?? 0}%</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.grossAmount)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{money(r.tdsAmount)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.netPaid)}</td>
+                    </tr>
+                  ))}
+                  {(etdsReturn.rows ?? []).length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-400">No TDS documents in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
