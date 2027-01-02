@@ -11,6 +11,7 @@ import {
 } from '../types/erp';
 import { createStaff, deleteStaff, fetchStaff } from '../lib/erpService';
 import { downloadTemplate } from '../lib/excelIO';
+import { apiRequest } from '../lib/api';
 
 interface SettingsModalProps {
   profile: ShopProfile;
@@ -44,6 +45,9 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [staffForm, setStaffForm] = useState({ username: '', password: '', displayName: '', role: 'cashier' as 'manager' | 'cashier', pin: '' });
   const [staffBusy, setStaffBusy] = useState(false);
+  const [backups, setBackups] = useState<Array<{ name: string; size: number; modifiedAt: string }>>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState('');
 
   const loadStaff = useCallback(async () => {
     if (!canSeeStaff) return;
@@ -57,6 +61,13 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
   useEffect(() => {
     void loadStaff();
   }, [loadStaff]);
+
+  useEffect(() => {
+    if (activeTab !== 'data') return;
+    void apiRequest<{ backups: Array<{ name: string; size: number; modifiedAt: string }> }>('/admin/db/backups')
+      .then((r) => setBackups(r.backups))
+      .catch(() => setBackups([]));
+  }, [activeTab]);
 
   const handleAddStaff = async () => {
     setStaffBusy(true);
@@ -424,8 +435,70 @@ export function SettingsModal({ profile, currentRole, onSave, onClose }: Setting
           )}
 
           {(activeTab === 'data' || activeTab === 'general') && (
-          <div className="pt-3 border-t border-slate-200">
-            <p className="font-medium text-slate-700 mb-2">Excel Import Templates &amp; Data Tools</p>
+          <div className="pt-3 border-t border-slate-200 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="font-medium text-slate-700">Database Backup &amp; Restore</p>
+                <p className="text-[10.5px] text-slate-500 mt-0.5">Daily snapshots are kept; restore requires a service restart.</p>
+              </div>
+              <button
+                type="button"
+                disabled={backupBusy}
+                onClick={async () => {
+                  setBackupBusy(true);
+                  setBackupMessage('Creating backup…');
+                  try {
+                    const r = await apiRequest<{ ok: boolean; file: string; size: number }>('/admin/db/backup', { method: 'POST', body: {} });
+                    setBackupMessage(`Backup created: ${r.file}`);
+                    const list = await apiRequest<{ backups: Array<{ name: string; size: number; modifiedAt: string }> }>('/admin/db/backups');
+                    setBackups(list.backups);
+                  } catch (err) {
+                    setBackupMessage(err instanceof Error ? err.message : 'Backup failed');
+                  } finally { setBackupBusy(false); }
+                }}
+                className="px-3 py-2 text-xs font-semibold text-white bg-[#107c41] rounded-md disabled:opacity-60"
+              >
+                {backupBusy ? 'Working…' : 'Backup Now'}
+              </button>
+            </div>
+            {backups.length > 0 && (
+              <div className="rounded-md border border-slate-200 overflow-hidden">
+                {backups.slice(0, 8).map((b) => (
+                  <div key={b.name} className="flex items-center gap-2 px-3 py-2 border-b last:border-b-0 border-slate-100 bg-white">
+                    <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-slate-700">{b.name}</span>
+                    <span className="text-[10px] text-slate-400">{Math.max(1, Math.round(b.size / 1024))} KB</span>
+                    <a href={`/api/admin/db/backup/${encodeURIComponent(b.name)}`} className="text-[11px] font-semibold text-[#107c41]">Download</a>
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className="block rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 cursor-pointer">
+              <span className="block font-medium text-slate-700">Restore from LedgerSheet SQLite backup</span>
+              <input
+                type="file"
+                accept=".db,application/vnd.sqlite3,application/octet-stream"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  if (!window.confirm(`Restore ${file.name}? A safety backup will be kept before restart.`)) return;
+                  setBackupBusy(true);
+                  setBackupMessage('Validating and staging restore…');
+                  try {
+                    const body = await file.arrayBuffer();
+                    const res = await fetch('/api/admin/db/restore', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body });
+                    const data = await res.json().catch(() => null) as { error?: string } | null;
+                    if (!res.ok) throw new Error(data?.error || `Restore failed (${res.status})`);
+                    setBackupMessage('Restore staged. Restarting service…');
+                    window.setTimeout(() => window.location.reload(), 1800);
+                  } catch (err) {
+                    setBackupMessage(err instanceof Error ? err.message : 'Restore failed');
+                  } finally { setBackupBusy(false); }
+                }}
+                className="mt-1 block w-full text-[11px]"
+              />
+            </label>
+            {backupMessage && <p className="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-md px-3 py-2">{backupMessage}</p>}
+            <p className="font-medium text-slate-700 mb-2 pt-2">Excel Import Templates</p>
             <div className="grid grid-cols-3 gap-2">
               {(['inventory', 'sales', 'expenses'] as const).map((tpl) => (
                 <button

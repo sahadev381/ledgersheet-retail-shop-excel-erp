@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import { DatabaseSync } from 'node:sqlite';
 import {
   authUser,
   buildAuthUser,
@@ -52,7 +53,7 @@ import {
 } from './saasRepo.ts';
 import { createMoneyAccount, listMoneyAccounts, listMoneyMovements, recordMoneyPayment, transferBetweenMoneyAccounts } from './moneyRepo.ts';
 import { bookkeeperSourcePath, getImportJob, startBookkeeperImport } from './importJob.ts';
-import { db, nowIso, ROOT_DIR, withTx } from './db.ts';
+import { db, DB_PATH, getBackupDir, nowIso, ROOT_DIR, runDailyBackup, withTx } from './db.ts';
 import {
   batchImportExpenses,
   batchImportProducts,
@@ -349,6 +350,64 @@ export function createApp(): express.Express {
   });
   app.get('/api/admin/import-bookkeeper/status', requireSaasAdmin, (_req: Request, res: Response) => {
     res.json(getImportJob());
+  });
+
+  // ---------- Database backup / restore (admin only) ----------
+  app.post('/api/admin/db/backup', requireSaasAdmin, (_req: Request, res: Response) => {
+    const daily = runDailyBackup();
+    if (!daily) throw new HttpError(400, 'In-memory databases cannot be backed up.');
+    const stat = fs.statSync(daily);
+    res.json({ ok: true, file: path.basename(daily), size: stat.size, createdAt: new Date(stat.mtimeMs).toISOString(), path: daily });
+  });
+  app.get('/api/admin/db/backups', requireSaasAdmin, (_req: Request, res: Response) => {
+    const dir = getBackupDir();
+    const rows = fs.readdirSync(dir)
+      .filter((name) => /^ledgersheet-.+\.db$/.test(name))
+      .map((name) => {
+        const full = path.join(dir, name);
+        const stat = fs.statSync(full);
+        return { name, size: stat.size, modifiedAt: new Date(stat.mtimeMs).toISOString() };
+      })
+      .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+    res.json({ backups: rows, dbPath: DB_PATH });
+  });
+  app.get('/api/admin/db/backup/:name', requireSaasAdmin, (req: Request, res: Response) => {
+    const name = path.basename(req.params.name);
+    const full = path.join(getBackupDir(), name);
+    if (!/^ledgersheet-.+\.db$/.test(name) || !fs.existsSync(full)) throw new HttpError(404, 'Backup not found.');
+    res.download(full, name);
+  });
+  app.post('/api/admin/db/restore', requireSaasAdmin, express.raw({ type: 'application/octet-stream', limit: '64mb' }), (req: Request, res: Response) => {
+    const body = req.body as Buffer | undefined;
+    if (!body || body.length < 512) throw new HttpError(400, 'Upload a LedgerSheet SQLite backup as application/octet-stream.');
+    if (DB_PATH === ':memory:' || !DB_PATH) throw new HttpError(400, 'Cannot restore an in-memory database.');
+
+    const dir = getBackupDir();
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const staging = path.join(dir, `restore-upload-${timestamp}.db`);
+    fs.writeFileSync(staging, body);
+
+    // Validate SQLite structure before replacing the live database.
+    let check: DatabaseSync | undefined;
+    try {
+      check = new DatabaseSync(staging, { readOnly: true });
+      check.prepare('SELECT id FROM users LIMIT 1').get();
+      check.prepare('SELECT owner_id FROM shops LIMIT 1').get();
+      check.close();
+    } catch (err) {
+      try { check?.close(); } catch { /* noop */ }
+      try { fs.unlinkSync(staging); } catch { /* noop */ }
+      throw new HttpError(400, `Invalid LedgerSheet SQLite backup: ${String(err).slice(0, 180)}`);
+    }
+
+    // Preserve current live DB first, then stage the restore for startup.
+    // This process is exited after the response; db.ts applies the pending file
+    // before opening SQLite, so live WAL handles never replace an open DB.
+    const safety = runDailyBackup() || path.join(dir, `pre-restore-${timestamp}.db`);
+    fs.copyFileSync(staging, path.join(path.dirname(DB_PATH), '.restore-pending.db'));
+
+    res.json({ ok: true, restored: true, safetyBackup: path.basename(safety), restartRequired: true });
+    setTimeout(() => process.exit(0), 250);
   });
 
   // ---------- Everything below requires a signed-in session ----------

@@ -17,6 +17,19 @@ export const ROOT_DIR = path.resolve(here, '..');
 const configuredDb = process.env.LEDGERSHEET_DB?.trim() || (process.env.DATA_DIR ? `${process.env.DATA_DIR}/ledgersheet.db` : undefined);
 export const DB_PATH = configuredDb || path.join(ROOT_DIR, 'data', 'ledgersheet.db');
 
+// Restore staging is applied by the next process start, before SQLite opens.
+// This avoids replacing a live SQLite file while WAL handles are still open.
+if (DB_PATH !== ':memory:') {
+  const pendingRestore = path.join(path.dirname(DB_PATH), '.restore-pending.db');
+  if (fs.existsSync(pendingRestore)) {
+    const now = new Date().toISOString().replace(/[:.]/g, '-');
+    const safetyDir = process.env.DATA_DIR ? path.join(process.env.DATA_DIR, 'backups') : path.join(path.dirname(DB_PATH), 'backups');
+    fs.mkdirSync(safetyDir, { recursive: true });
+    if (fs.existsSync(DB_PATH)) fs.copyFileSync(DB_PATH, path.join(safetyDir, `pre-startup-restore-${now}.db`));
+    fs.renameSync(pendingRestore, DB_PATH);
+  }
+}
+
 if (DB_PATH !== ':memory:') {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 }
@@ -36,11 +49,17 @@ db.exec('PRAGMA foreign_keys = ON;');
  * one snapshot per calendar day. Returns the snapshot path, or null for
  * in-memory databases.
  */
-export function runDailyBackup(): string | null {
-  if (DB_PATH === ':memory:') return null;
+export function getBackupDir(): string {
   const backupDir = process.env.DATA_DIR
     ? path.join(process.env.DATA_DIR, 'backups')
     : path.join(path.dirname(DB_PATH), 'backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  return backupDir;
+}
+
+export function runDailyBackup(): string | null {
+  if (DB_PATH === ':memory:') return null;
+  const backupDir = getBackupDir();
   fs.mkdirSync(backupDir, { recursive: true });
   const today = new Date().toISOString().slice(0, 10);
   const dest = path.join(backupDir, `ledgersheet-${today}.db`);
