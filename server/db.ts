@@ -1008,6 +1008,12 @@ db.exec(`
 db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase7_karobar_parity', ?)").run(
   new Date().toISOString()
 );
+db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase8_integrations_deep_settings', ?)").run(
+  new Date().toISOString()
+);
+db.prepare("INSERT OR IGNORE INTO migrations (name, applied_at) VALUES ('phase9_bugfixes', ?)").run(
+  new Date().toISOString()
+);
 
 export function nowIso(): string {
   return new Date().toISOString();
@@ -1030,8 +1036,8 @@ export function withTx<T>(fn: () => T): T {
   } catch (err) {
     try {
       db.exec('ROLLBACK');
-    } catch {
-      // ignore rollback failure, rethrow original error
+    } catch (rollbackErr) {
+      console.error('[db] ROLLBACK_FAILED', rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr));
     }
     throw err;
   } finally {

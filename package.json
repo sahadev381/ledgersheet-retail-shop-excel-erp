@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test:api": "node scripts/smoke-api.ts",
     "test:dates": "node scripts/test-dates.ts",
+    "migration-status": "node scripts/migration-status.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },

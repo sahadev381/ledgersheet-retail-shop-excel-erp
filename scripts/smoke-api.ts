@@ -95,6 +95,13 @@ try {
   r = await anon.call('GET', '/api/auth/me');
   eq(r.status, 401, 'me requires auth');
 
+  const crossOriginLogin = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+    body: JSON.stringify({ username: 'nobody', password: 'nothing' }),
+  });
+  eq(crossOriginLogin.status, 403, 'cross-site mutating origin rejected');
+
   // ---------- Registration / validation ----------
   r = await c1.call('POST', '/api/auth/register', { username: 'ab', password: 'secret123' });
   eq(r.status, 400, 'short username rejected');
@@ -1419,6 +1426,8 @@ try {
       eq(r.status, 403, 'cashier cannot delete sales');
       r = await cashier.call('POST', '/api/staff', { username: 'sneaky', password: 'secret9', role: 'manager' });
       eq(r.status, 403, 'cashier cannot create staff');
+      r = await cashier.call('PUT', '/api/integrations', { webhookUrl: 'https://evil.example/hook' });
+      eq(r.status, 403, 'cashier cannot change integrations');
       r = await cashier.call('PUT', '/api/profile', { shopName: 'Hacked' });
       eq(r.status, 403, 'cashier cannot change settings');
 
@@ -1447,6 +1456,10 @@ try {
 
       r = await mgr.call('PUT', '/api/profile', { taxRate: 9 });
       eq(r.status, 403, 'manager cannot change VAT rate');
+      r = await mgr.call('PUT', '/api/integrations', { webhookUrl: 'https://evil.example/hook' });
+      eq(r.status, 403, 'manager cannot change integrations');
+      r = await owner5.call('PUT', '/api/integrations', { webhookUrl: 'https://shop.example/hook' });
+      eq(r.status, 200, 'owner can change integrations');
       r = await mgr.call('PUT', '/api/profile', { shopName: 'Roles Shop Renamed' });
       eq(r.status, 200, 'manager can rename shop');
       r = await mgr.call('GET', '/api/profile');

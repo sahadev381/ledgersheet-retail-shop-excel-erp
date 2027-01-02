@@ -169,12 +169,32 @@ function validateUsername(username: string): string | null {
 export function createApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(), microphone=()');
+
+    // Browser cross-site CSRF check for mutating requests. Native/cURL clients
+    // have no Origin and remain supported. Same-origin/cross-domain storefront
+    // requests must be explicitly allowlisted in a future public-API layer.
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const origin = String(req.headers.origin ?? '').trim();
+      if (origin) {
+        try {
+          const originUrl = new URL(origin);
+          const host = String(req.headers.host ?? '').toLowerCase();
+          if (originUrl.host.toLowerCase() !== host) {
+            res.status(403).json({ error: 'Cross-site origin rejected.' });
+            return;
+          }
+        } catch {
+          res.status(403).json({ error: 'Invalid Origin header.' });
+          return;
+        }
+      }
+    }
     next();
   });
 
