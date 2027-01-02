@@ -26,7 +26,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -35,6 +35,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'cashflow', label: 'Cash Flow' },
   { id: 'ledger', label: 'General Ledger' },
   { id: 'daybook', label: 'Daybook' },
+  { id: 'journal', label: 'Journal Register' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -89,6 +90,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [accountId, setAccountId] = useState('');
   const [ledger, setLedger] = useState<LedgerReport | null>(null);
   const [daybook, setDaybook] = useState<JournalEntry[]>([]);
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -128,6 +130,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         if (selectedId) setLedger(await fetchLedger(selectedId, { from, to }));
       }
       else if (tab === 'daybook') setDaybook(await fetchJournalEntries({ from, to, limit: 2000 }));
+      else if (tab === 'journal') setJournalEntries(await fetchJournalEntries({ from, to, limit: 2000 }));
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -213,6 +216,10 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       const rows: any[] = [];
       for (const e of daybook) for (const l of e.lines) rows.push([e.dateAd, e.dateBs, e.voucherNo, e.entryType, e.sourceType, l.accountCode, l.accountName, l.debit, l.credit, l.narration || e.narration]);
       exportSheetFile('Daybook', ['Date AD', 'Date BS', 'Voucher', 'Type', 'Source', 'Code', 'Account', 'Debit', 'Credit', 'Narration'], rows, 'xlsx');
+    } else if (tab === 'journal') {
+      const rows: any[] = [];
+      for (const e of journalEntries) for (const l of e.lines) rows.push([e.dateAd, e.dateBs, e.voucherNo, e.entryType, e.sourceType, e.sourceId, l.accountCode, l.accountName, l.debit, l.credit, l.narration || e.narration]);
+      exportSheetFile('Journal Register', ['Date AD', 'Date BS', 'Voucher', 'Type', 'Source', 'Source ID', 'Code', 'Account', 'Debit', 'Credit', 'Narration'], rows, 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -488,6 +495,37 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                 ));
               })()}
               {daybook.length === 0 && <p className="text-sm text-slate-400 bg-white border border-slate-200 rounded-lg px-4 py-8 text-center">No journal entries in this period.</p>}
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'journal' && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Vouchers" value={String(journalEntries.length)} />
+              <MetricCard label="Lines" value={String(journalEntries.reduce((s, e) => s + e.lines.length, 0))} />
+              <MetricCard label="Total Debit" value={money(journalEntries.reduce((s, e) => s + e.totalDebit, 0))} />
+              <MetricCard label="Total Credit" value={money(journalEntries.reduce((s, e) => s + e.totalCredit, 0))} />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Voucher</th><th className="px-3 py-2 font-medium">Account</th><th className="px-3 py-2 font-medium">Particulars</th><th className="px-3 py-2 font-medium text-right">Debit</th><th className="px-3 py-2 font-medium text-right">Credit</th>
+                </tr></thead>
+                <tbody>
+                  {journalEntries.flatMap((e) => e.lines.map((l, i) => (
+                    <tr key={`${e.id}-${i}`} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono">{e.dateAd}</span><span className="block text-[10px] text-slate-400">{e.dateBs}</span></td>
+                      <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">{e.voucherNo}<span className="block text-[10px] text-slate-400">{e.entryType} · {e.sourceType}</span></td>
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono text-slate-400 mr-2">{l.accountCode}</span>{l.accountName}</td>
+                      <td className="px-3 py-2 text-slate-600">{l.narration || e.narration}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(l.debit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(l.credit)}</td>
+                    </tr>
+                  )))}
+                  {journalEntries.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No journal entries in this period.</td></tr>}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
