@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, BarChart3 } from 'lucide-react';
 import {
   fetchAccountingAccounts,
+  fetchAccountingSummary,
   fetchAgingReport,
   fetchAllWorkbookData,
   fetchInventoryAlerts,
@@ -23,9 +24,9 @@ import {
   fetchVatReturn,
 } from '../lib/erpService';
 import { exportSheetFile } from '../lib/excelIO';
-import { fiscalYearStartBs } from '../lib/nepaliDate';
+import { BS_MONTHS, bsToAd, fiscalYearStartBs } from '../lib/nepaliDate';
 import { waPhone } from './PartyLedgerModal';
-import { AccountBalance, AgingReport, BalanceSheetReport, CashBookReport, ItemProfitReport, JournalEntry, LedgerReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
+import { AccountBalance, AccountingSummary, AgingReport, BalanceSheetReport, CashBookReport, ItemProfitReport, JournalEntry, LedgerReport, ProfitLossReport, TrialBalanceReport } from '../types/accounting';
 import { CurrencyCode, InventoryAlerts, Supplier, formatMoney, todayIso } from '../types/erp';
 import { REPORT_CATEGORIES, REPORT_REGISTRY, ReportCategory } from '../lib/reportRegistry';
 
@@ -35,7 +36,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'etds' | 'irdpack' | 'fiscallock' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'etds' | 'irdpack' | 'fiscallock' | 'business' | 'monthlypl' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -60,6 +61,8 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'etds', label: 'eTDS Return' },
   { id: 'irdpack', label: 'IRD Filing Pack' },
   { id: 'fiscallock', label: 'FY Lock' },
+  { id: 'business', label: 'Business Summary' },
+  { id: 'monthlypl', label: 'Monthly P&L' },
   { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
@@ -136,6 +139,11 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [etdsReturn, setEtdsReturn] = useState<any>(null);
   const [irdPack, setIrdPack] = useState<any>(null);
   const [fiscalLocks, setFiscalLocks] = useState<any>(null);
+  const [businessSummary, setBusinessSummary] = useState<AccountingSummary | null>(null);
+  const [monthlyPl, setMonthlyPl] = useState<Array<{ label: string; income: number; cogs: number; expenses: number; netProfit: number }>>([]);
+  const [favouriteReports, setFavouriteReports] = useState<string[]>(() => {
+    try { return JSON.parse(window.localStorage.getItem('ledgersheet.favouriteReports') || '[]'); } catch { return []; }
+  });
   const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
@@ -156,6 +164,10 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       setTo(todayIso());
     }
   };
+
+  useEffect(() => {
+    try { window.localStorage.setItem('ledgersheet.favouriteReports', JSON.stringify(favouriteReports)); } catch { /* private mode */ }
+  }, [favouriteReports]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -291,6 +303,27 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         setIrdPack({ vatReturn, sales, purchases, buyers, suppliers, cancelledSales, cancelledPurchases, sequenceGaps });
       }
       else if (tab === 'fiscallock') setFiscalLocks(await fetchFiscalLocks());
+      else if (tab === 'business') setBusinessSummary(await fetchAccountingSummary({ from, to, asOf: to }));
+      else if (tab === 'monthlypl') {
+        const fy = fiscalYearStartBs(to) ?? 2083;
+        const order = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+        const rows = [];
+        for (let i = 0; i < order.length; i += 1) {
+          const m = order[i];
+          const y = m <= 3 ? fy + 1 : fy;
+          const start = bsToAd(`${y}-${String(m).padStart(2, '0')}-01`);
+          const nextM = order[i + 1] ?? 4;
+          const nextY = i === order.length - 1 ? fy + 1 : (nextM <= 3 ? fy + 1 : fy);
+          const next = bsToAd(`${nextY}-${String(nextM).padStart(2, '0')}-01`);
+          if (!start || !next) continue;
+          const endDate = new Date(`${next}T00:00:00Z`); endDate.setUTCDate(endDate.getUTCDate() - 1);
+          const monthTo = endDate.toISOString().slice(0, 10);
+          if (start > to) { rows.push({ label: `${BS_MONTHS[m - 1]} ${y}`, income: 0, cogs: 0, expenses: 0, netProfit: 0 }); continue; }
+          const p = await fetchProfitLoss({ from: start, to: monthTo < to ? monthTo : to });
+          rows.push({ label: `${BS_MONTHS[m - 1]} ${y}`, income: p.totalIncome, cogs: p.totalCogs, expenses: p.totalOperatingExpenses, netProfit: p.netProfit });
+        }
+        setMonthlyPl(rows);
+      }
       else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
@@ -479,6 +512,17 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       ], 'xlsx');
     } else if (tab === 'fiscallock' && fiscalLocks) {
       exportSheetFile('Fiscal Locks Continuity', ['Fiscal Year', 'Locked At', 'Locked By'], (fiscalLocks.locks ?? []).map((r: any) => [r.fiscalYear, r.lockedAt, r.lockedBy]));
+    } else if (tab === 'business' && businessSummary) {
+      const s = businessSummary;
+      exportSheetFile('Business Summary', ['Metric', 'Amount'], [
+        ['Income', s.profitLoss.totalIncome], ['COGS', s.profitLoss.totalCogs], ['Gross Profit', s.profitLoss.grossProfit],
+        ['Operating Expenses', s.profitLoss.totalOperatingExpenses], ['Net Profit', s.profitLoss.netProfit],
+        ['Cash', s.cashBalance], ['Bank', s.bankBalance], ['Receivables', s.arBalance], ['Payables', s.apBalance],
+        ['Inventory (GL)', s.glInventoryBalance], ['Trial Balance Balanced', s.trialBalance.balanced ? 'Yes' : 'No'],
+        ['Balance Sheet Balanced', s.balanceSheet.balanced ? 'Yes' : 'No'],
+      ], 'xlsx');
+    } else if (tab === 'monthlypl') {
+      exportSheetFile('Monthly Profit & Loss', ['Month', 'Income', 'COGS', 'Operating Expenses', 'Net Profit'], monthlyPl.map((r) => [r.label, r.income, r.cogs, r.expenses, r.netProfit]), 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -541,11 +585,20 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
             </select>
             <span className="text-[11px] text-slate-500">{REPORT_REGISTRY.length} reports registered</span>
           </div>
+          {favouriteReports.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 py-1">★ Favourites</span>
+              {REPORT_REGISTRY.filter((r) => favouriteReports.includes(r.id)).map((r) => <span key={r.id} className="px-2 py-1 rounded-full bg-amber-50 border border-amber-100 text-[11px] text-amber-800">{r.title}</span>)}
+            </div>
+          )}
           <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-32 overflow-auto">
             {REPORT_REGISTRY.filter((r) => (reportCategory === 'All' || r.category === reportCategory) && (`${r.title} ${r.ne} ${r.category}`).toLowerCase().includes(reportSearch.toLowerCase())).slice(0, 18).map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-slate-100 bg-slate-50">
                 <span className="min-w-0 truncate text-[11.5px] text-slate-700"><b>{r.title}</b><span className="text-slate-400"> · {r.ne}</span></span>
-                <span className={`text-[9.5px] font-semibold ${r.status === 'live' ? 'text-emerald-700' : 'text-slate-400'}`}>{r.status === 'live' ? 'LIVE' : 'SOON'}</span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <button type="button" aria-label={`Favourite ${r.title}`} onClick={() => setFavouriteReports((prev) => prev.includes(r.id) ? prev.filter((x) => x !== r.id) : [...prev, r.id])} className={favouriteReports.includes(r.id) ? 'text-amber-500' : 'text-slate-300 hover:text-amber-400'}>★</button>
+                  <span className={`text-[9.5px] font-semibold ${r.status === 'live' ? 'text-emerald-700' : 'text-slate-400'}`}>{r.status === 'live' ? 'LIVE' : 'SOON'}</span>
+                </span>
               </div>
             ))}
           </div>
@@ -1372,6 +1425,34 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {!loading && tab === 'business' && businessSummary && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Income" value={money(businessSummary.profitLoss.totalIncome)} tone="text-emerald-700" />
+              <MetricCard label="Net Profit" value={money(businessSummary.profitLoss.netProfit)} tone={businessSummary.profitLoss.netProfit >= 0 ? 'text-[#107c41]' : 'text-red-600'} />
+              <MetricCard label="Cash + Bank" value={money(businessSummary.cashBalance + businessSummary.bankBalance)} />
+              <MetricCard label="Inventory" value={money(businessSummary.glInventoryBalance)} />
+              <MetricCard label="Receivables" value={money(businessSummary.arBalance)} tone="text-amber-700" />
+              <MetricCard label="Payables" value={money(businessSummary.apBalance)} tone="text-red-600" />
+              <MetricCard label="Trial Balance" value={businessSummary.trialBalance.balanced ? 'Balanced' : 'Mismatch'} tone={businessSummary.trialBalance.balanced ? 'text-emerald-700' : 'text-red-600'} />
+              <MetricCard label="Balance Sheet" value={businessSummary.balanceSheet.balanced ? 'Balanced' : 'Mismatch'} tone={businessSummary.balanceSheet.balanced ? 'text-emerald-700' : 'text-red-600'} />
+            </div>
+            <p className="text-[11px] text-slate-400">FY {businessSummary.fiscalYear} · Journals {businessSummary.journalCount} · Stock moves {businessSummary.stockMoveCount}</p>
+          </div>
+        )}
+
+        {!loading && tab === 'monthlypl' && (
+          <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50"><th className="px-3 py-2 font-medium">Month (BS)</th><th className="px-3 py-2 font-medium text-right">Income</th><th className="px-3 py-2 font-medium text-right">COGS</th><th className="px-3 py-2 font-medium text-right">Operating Expenses</th><th className="px-3 py-2 font-medium text-right">Net Profit</th></tr></thead>
+              <tbody>
+                {monthlyPl.map((r) => <tr key={r.label} className="border-b border-slate-100 last:border-0"><td className="px-3 py-2 font-medium text-slate-800">{r.label}</td><td className="px-3 py-2 text-right tabular-nums">{money(r.income)}</td><td className="px-3 py-2 text-right tabular-nums">{money(r.cogs)}</td><td className="px-3 py-2 text-right tabular-nums">{money(r.expenses)}</td><td className="px-3 py-2 text-right tabular-nums font-semibold">{money(r.netProfit)}</td></tr>)}
+                {monthlyPl.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-400">No monthly data.</td></tr>}
+              </tbody>
+            </table>
           </div>
         )}
 
