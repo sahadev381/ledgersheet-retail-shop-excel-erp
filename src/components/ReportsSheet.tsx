@@ -3,6 +3,7 @@ import { Download, BarChart3 } from 'lucide-react';
 import {
   fetchAccountingAccounts,
   fetchAgingReport,
+  fetchAllWorkbookData,
   fetchInventoryAlerts,
   fetchJournalEntries,
   fetchLedger,
@@ -27,7 +28,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -42,6 +43,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'arsummary', label: 'AR Summary' },
   { id: 'apsummary', label: 'AP Summary' },
   { id: 'apaging', label: 'AP Aging' },
+  { id: 'customerledger', label: 'Customer Ledger' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -104,6 +106,9 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [arSummary, setArSummary] = useState<AgingReport | null>(null);
   const [apSummary, setApSummary] = useState<AgingReport | null>(null);
   const [apAging, setApAging] = useState<AgingReport | null>(null);
+  const [customerNames, setCustomerNames] = useState<string[]>([]);
+  const [selectedCustomer, setSelectedCustomer] = useState('');
+  const [customerLedger, setCustomerLedger] = useState<{ opening: number; rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }>; closing: number } | null>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -163,6 +168,34 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       else if (tab === 'arsummary') setArSummary(await fetchAgingReport('customer', to));
       else if (tab === 'apsummary') setApSummary(await fetchAgingReport('supplier', to));
       else if (tab === 'apaging') setApAging(await fetchAgingReport('supplier', to));
+      else if (tab === 'customerledger') {
+        const [wb, accs, journals] = await Promise.all([
+          fetchAllWorkbookData(),
+          fetchAccountingAccounts(to),
+          fetchJournalEntries({ limit: 2000 }),
+        ]);
+        const names = (wb.customers ?? []).map((c: any) => c.name).filter(Boolean);
+        setCustomerNames(names);
+        const customer = selectedCustomer || names[0] || '';
+        if (customer && customer !== selectedCustomer) setSelectedCustomer(customer);
+        const arAccount = accs.find((a) => a.systemKey === 'ar');
+        let balance = 0;
+        const rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }> = [];
+        let opening = 0;
+        const sorted = [...journals].sort((a, b) => a.dateAd.localeCompare(b.dateAd));
+        for (const e of sorted) {
+          for (const l of e.lines) {
+            if (!arAccount || l.accountId !== arAccount.id || l.partyId !== customer) continue;
+            const delta = l.debit - l.credit;
+            if (e.dateAd < from) { opening = Math.round((opening + delta) * 100) / 100; continue; }
+            if (e.dateAd > to) continue;
+            balance = Math.round((balance + delta) * 100) / 100;
+            if (rows.length === 0) balance = Math.round((opening + delta) * 100) / 100;
+            rows.push({ dateAd: e.dateAd, dateBs: e.dateBs, voucherNo: e.voucherNo, narration: l.narration || e.narration, debit: l.debit, credit: l.credit, balance });
+          }
+        }
+        setCustomerLedger({ opening, rows, closing: rows.length ? rows[rows.length - 1].balance : opening });
+      }
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -176,7 +209,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     } finally {
       setLoading(false);
     }
-  }, [tab, from, to, partyType, accounts, accountId, cashAccountId, bankAccountId]);
+  }, [tab, from, to, partyType, accounts, accountId, cashAccountId, bankAccountId, selectedCustomer]);
 
   useEffect(() => {
     void load();
@@ -276,6 +309,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       exportSheetFile('AP Aging', ['Doc No', 'Date', 'Supplier', 'Total', 'Paid', 'Due', 'Days', 'Bucket'], apAging.invoices.map((r) => [
         r.docNo, r.date, r.partyName, r.total, r.paid, r.due, r.days, r.bucket,
       ]), 'xlsx');
+    } else if (tab === 'customerledger' && customerLedger) {
+      exportSheetFile(`Customer_Ledger_${selectedCustomer || 'Customer'}`, ['Date AD', 'Date BS', 'Voucher', 'Particulars', 'Debit', 'Credit', 'Balance'], [
+        ['', '', '', selectedCustomer, '', '', customerLedger.opening],
+        ...customerLedger.rows.map((r) => [r.dateAd, r.dateBs, r.voucherNo, r.narration, r.debit, r.credit, r.balance]),
+        ['', '', '', 'Closing Balance', '', '', customerLedger.closing],
+      ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
         p.partyName, p.invoiceCount, p.buckets['0-30'], p.buckets['31-60'], p.buckets['61-90'], p.buckets['90+'], p.total,
@@ -377,6 +416,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
             <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className={`${inputCls} ml-2`} aria-label="Bank account">
               <option value="">Bank Account</option>
               {accounts.filter((a) => ['bank', 'card_clearing', 'wallet_clearing'].includes(a.systemKey)).map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+            </select>
+          )}
+          {tab === 'customerledger' && (
+            <select value={selectedCustomer} onChange={(e) => setSelectedCustomer(e.target.value)} className={`${inputCls} ml-2`} aria-label="Customer ledger">
+              <option value="">Select customer…</option>
+              {customerNames.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           )}
           {tab === 'aging' && (
@@ -754,6 +799,38 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                     </tr>
                   ))}
                   {apAging.invoices.length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-400">No open supplier bills.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'customerledger' && customerLedger && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Customer" value={selectedCustomer || '—'} />
+              <MetricCard label="Opening Due" value={money(customerLedger.opening)} />
+              <MetricCard label="Entries" value={String(customerLedger.rows.length)} />
+              <MetricCard label="Closing Due" value={money(customerLedger.closing)} tone="text-amber-700" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Voucher</th><th className="px-3 py-2 font-medium">Particulars</th><th className="px-3 py-2 font-medium text-right">Debit</th><th className="px-3 py-2 font-medium text-right">Credit</th><th className="px-3 py-2 font-medium text-right">Balance</th>
+                </tr></thead>
+                <tbody>
+                  <tr className="border-b border-slate-100 bg-slate-50"><td colSpan={3} className="px-3 py-2 font-medium text-slate-600">Opening balance</td><td className="px-3 py-2 text-right tabular-nums font-mono">{money(customerLedger.opening)}</td><td /><td /></tr>
+                  {customerLedger.rows.map((r, i) => (
+                    <tr key={`${r.voucherNo}-${i}`} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono">{r.dateAd}</span><span className="block text-[10px] text-slate-400">{r.dateBs}</span></td>
+                      <td className="px-3 py-2 font-mono text-slate-600">{r.voucherNo}</td>
+                      <td className="px-3 py-2 text-slate-700">{r.narration}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.debit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.credit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{money(r.balance)}</td>
+                    </tr>
+                  ))}
+                  {customerLedger.rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No ledger entries for this customer in the period.</td></tr>}
                 </tbody>
               </table>
             </div>
