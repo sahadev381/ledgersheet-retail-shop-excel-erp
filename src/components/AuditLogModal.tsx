@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { History, Search, X } from 'lucide-react';
+import { History, Search, X, RotateCcw } from 'lucide-react';
+import { apiRequest } from '../lib/api';
 import { AUDIT_ACTIONS, AuditAction, AuditLog, CurrencyCode, formatMoney } from '../types/erp';
 const t = (_ne: string, en: string) => en;
 
@@ -24,6 +25,22 @@ interface AuditLogModalProps {
 export function AuditLogModal({ logs, currency, onClose }: AuditLogModalProps) {
   const [actionFilter, setActionFilter] = useState<'ALL' | AuditAction>('ALL');
   const [query, setQuery] = useState('');
+  const [revertBusy, setRevertBusy] = useState<string | null>(null);
+  const [revertError, setRevertError] = useState('');
+
+  const handleRevert = async (id: string) => {
+    if (!window.confirm('Confirm revert: this action will restore the previous snapshot.')) return;
+    setRevertBusy(id);
+    setRevertError('');
+    try {
+      await apiRequest(`/audit-log/${encodeURIComponent(id)}/revert`, { method: 'POST', body: {} });
+      window.location.reload();
+    } catch (err) {
+      setRevertError(err instanceof Error ? err.message : 'Could not revert this action.');
+    } finally {
+      setRevertBusy(null);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -86,6 +103,7 @@ export function AuditLogModal({ logs, currency, onClose }: AuditLogModalProps) {
           </select>
         </div>
 
+        {revertError && <div role="alert" className="px-5 py-2 text-xs text-red-700 bg-red-50 border-b border-red-200">{revertError}</div>}
         <div className="flex-1 overflow-auto">
           <table className="w-full text-xs border-collapse min-w-[680px]">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0">
@@ -96,12 +114,13 @@ export function AuditLogModal({ logs, currency, onClose }: AuditLogModalProps) {
                 <th className="px-4 py-2 text-left font-semibold">{t('विवरण', 'Summary')}</th>
                 <th className="px-4 py-2 text-left font-semibold">{t('रोल', 'Role')}</th>
                 <th className="px-4 py-2 text-right font-semibold">{t('रकम', 'Amount')}</th>
+                <th className="px-4 py-2 text-right font-semibold">{t('फिर्ता', 'Revert')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                     {t('अहिलेसम्म कुनै अडिट गतिविधि रेकर्ड भएको छैन।', 'No audit events recorded yet.')}
                   </td>
                 </tr>
@@ -119,6 +138,17 @@ export function AuditLogModal({ logs, currency, onClose }: AuditLogModalProps) {
                       <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{l.actorRole}</td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
                         {l.amount > 0 ? formatMoney(l.amount, currency) : '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        {l.reversible && !l.revertedAt ? (
+                          <button type="button" disabled={revertBusy === l.id} onClick={() => void handleRevert(l.id)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#107c41] border border-slate-200 rounded-md hover:bg-emerald-50 disabled:opacity-50">
+                            <RotateCcw className="w-3 h-3" /> {revertBusy === l.id ? 'Reverting…' : 'Revert'}
+                          </button>
+                        ) : l.revertedAt ? (
+                          <span className="text-[10.5px] text-slate-400">Reverted</span>
+                        ) : (
+                          <span className="text-[10.5px] text-slate-400">—</span>
+                        )}
                       </td>
                     </tr>
                   );

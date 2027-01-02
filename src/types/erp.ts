@@ -53,6 +53,10 @@ export interface AuditLog {
   actorRole: string;
   amount: number;
   date: string;
+  reversible?: boolean;
+  revertedAt?: string;
+  beforeData?: unknown;
+  afterData?: unknown;
   createdAt?: string | null;
 }
 

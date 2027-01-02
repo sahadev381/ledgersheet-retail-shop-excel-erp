@@ -35,7 +35,7 @@ import { createChallan, deleteChallan, listChallans, updateChallanStatus } from 
 import { createCheque, deleteCheque, listCheques, updateChequeStatus } from './chequesRepo.ts';
 import { applyDeposit, createDeposit, deleteDeposit, listDeposits, refundDeposit } from './depositsRepo.ts';
 import { createRecurring, deleteRecurring, listRecurring, updateRecurring } from './recurringRepo.ts';
-import { listAuditLog, recordAudit } from './auditRepo.ts';
+import { listAuditLog, recordAudit, revertAuditEntry } from './auditRepo.ts';
 import {
   addSaasAdmin,
   BOOTSTRAP_SUPER_ADMIN_EMAIL,
@@ -613,12 +613,35 @@ export function createApp(): express.Express {
     res.status(201).json(createProduct(authUser(req).uid, req.body));
   });
   app.patch('/api/products/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
-    updateProduct(authUser(req).uid, req.params.id, req.body ?? {});
-    res.json({ ok: true });
+    const user = authUser(req);
+    const before = db.prepare('SELECT * FROM products WHERE owner_id = ? AND id = ?').get(user.uid, req.params.id) as Record<string, unknown> | undefined;
+    if (!before) throw new HttpError(404, 'Product not found.');
+    updateProduct(user.uid, req.params.id, req.body ?? {});
+    const after = db.prepare('SELECT * FROM products WHERE owner_id = ? AND id = ?').get(user.uid, req.params.id) as Record<string, unknown>;
+    const auditId = recordAudit(user.uid, {
+      action: 'UPDATE_PRODUCT', entityType: 'product', refNo: String(after.sku ?? ''),
+      summary: `Updated product ${String(after.name ?? after.sku ?? req.params.id)}`,
+      actorRole: user.role, beforeData: before, afterData: after, reversible: true,
+    });
+    res.json({ ok: true, auditId });
   });
   app.delete('/api/products/:id', requireRole('owner', 'manager'), (req: Request, res: Response) => {
-    deleteProduct(authUser(req).uid, req.params.id);
-    res.json({ ok: true });
+    const user = authUser(req);
+    const before = db.prepare('SELECT * FROM products WHERE owner_id = ? AND id = ?').get(user.uid, req.params.id) as Record<string, unknown> | undefined;
+    if (!before) throw new HttpError(404, 'Product not found.');
+    deleteProduct(user.uid, req.params.id);
+    const auditId = recordAudit(user.uid, {
+      action: 'DELETE_PRODUCT', entityType: 'product', refNo: String(before.sku ?? ''),
+      summary: `Deleted product ${String(before.name ?? before.sku ?? req.params.id)}`,
+      actorRole: user.role, beforeData: {
+        id: before.id, sku: before.sku, name: before.name, category: before.category, supplierName: before.supplier_name,
+        unit: before.unit, costPrice: before.cost_price, sellPrice: before.sell_price, stockQty: before.stock_qty,
+        reorderLevel: before.reorder_level, taxTreatment: before.tax_treatment, vatRate: before.vat_rate,
+        imageUrl: before.image_url, wholesalePrice: before.wholesale_price, mrpPrice: before.mrp_price,
+        showOnline: Boolean(before.show_online), isFeatured: Boolean(before.is_featured), createdAt: before.created_at,
+      }, afterData: {}, reversible: true,
+    });
+    res.json({ ok: true, auditId });
   });
 
   // Sales
@@ -910,6 +933,9 @@ export function createApp(): express.Express {
   // ---------- Audit log ----------
   app.get('/api/audit-log', requireRole('owner', 'manager'), (req: Request, res: Response) => {
     res.json(listAuditLog(authUser(req).uid));
+  });
+  app.post('/api/audit-log/:id/revert', requireRole('owner', 'manager'), (req: Request, res: Response) => {
+    res.json(revertAuditEntry(authUser(req).uid, req.params.id));
   });
 
   // ---------- Money accounts & party payments (Phase 5g) ----------

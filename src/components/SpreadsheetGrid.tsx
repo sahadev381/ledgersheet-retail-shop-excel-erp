@@ -344,7 +344,9 @@ export function SpreadsheetGrid<T extends { id: string }>({
                       {onDeleteRow && (
                         <button
                           type="button"
-                          onClick={() => onDeleteRow(row)}
+                          onClick={() => {
+                            if (window.confirm('Delete this row? It will be recorded in audit history and can be reverted where supported.')) onDeleteRow(row);
+                          }}
                           aria-label="Delete row"
                           title="Delete row"
                           className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"

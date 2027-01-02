@@ -840,6 +840,10 @@ addColumnIfMissing('suppliers', 'is_vat_registered', 'INTEGER NOT NULL DEFAULT 0
 
 addColumnIfMissing('shops', 'store_enabled', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('shops', 'store_slug', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('audit_log', 'before_json', "TEXT NOT NULL DEFAULT '{}'");
+addColumnIfMissing('audit_log', 'after_json', "TEXT NOT NULL DEFAULT '{}'");
+addColumnIfMissing('audit_log', 'reversible', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('audit_log', 'reverted_at', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shops', 'custom_domain', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('shops', 'fiscal_year_start_month', 'INTEGER NOT NULL DEFAULT 4');
 addColumnIfMissing('shops', 'frontpage_json', "TEXT NOT NULL DEFAULT '{}'");

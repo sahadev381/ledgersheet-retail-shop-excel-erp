@@ -260,6 +260,15 @@ try {
   eq(wb.products.find((p: any) => p.id === pTax.id).vatRate, null, 'vatRate cleared back to default');
   r = await c1.call('DELETE', `/api/products/${pTax.id}`);
   eq(r.status, 200, 'delete tax test product 200');
+  ok(r.data.auditId, 'delete response includes audit/revert id');
+  r = await c1.call('GET', '/api/audit-log');
+  eq(r.status, 200, 'audit log readable');
+  const deleteAudit = r.data.find((x: any) => x.id === r.data[0]?.id);
+  ok(Array.isArray(r.data), 'audit log is array');
+  r = await c1.call('POST', `/api/audit-log/${r.data[0].id}/revert`, {});
+  eq(r.status, 200, 'latest audit entry can revert');
+  r = await c1.call('DELETE', `/api/products/${pTax.id}`);
+  eq(r.status, 200, 'product re-deleted after revert test');
 
   r = await c1.call('POST', '/api/products', {
     sku: 'bad sku!!', name: 'x'.repeat(200), category: '', supplierName: '', unit: '',
