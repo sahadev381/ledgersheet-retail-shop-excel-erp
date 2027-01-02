@@ -28,7 +28,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -44,6 +44,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'apsummary', label: 'AP Summary' },
   { id: 'apaging', label: 'AP Aging' },
   { id: 'customerledger', label: 'Customer Ledger' },
+  { id: 'supplierledger', label: 'Supplier Ledger' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
   { id: 'reorder', label: 'Low-Stock Reorder' },
@@ -109,6 +110,8 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [customerNames, setCustomerNames] = useState<string[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState('');
   const [customerLedger, setCustomerLedger] = useState<{ opening: number; rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }>; closing: number } | null>(null);
+  const [selectedSupplier, setSelectedSupplier] = useState('');
+  const [supplierLedger, setSupplierLedger] = useState<{ opening: number; rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }>; closing: number } | null>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
 
@@ -196,6 +199,30 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         }
         setCustomerLedger({ opening, rows, closing: rows.length ? rows[rows.length - 1].balance : opening });
       }
+      else if (tab === 'supplierledger') {
+        const [accs, journals] = await Promise.all([
+          fetchAccountingAccounts(to),
+          fetchJournalEntries({ limit: 2000 }),
+        ]);
+        const supplier = selectedSupplier || suppliers[0]?.name || '';
+        if (supplier && supplier !== selectedSupplier) setSelectedSupplier(supplier);
+        const apAccount = accs.find((a) => a.systemKey === 'ap');
+        let opening = 0;
+        let balance = 0;
+        const rows: Array<{ dateAd: string; dateBs: string; voucherNo: string; narration: string; debit: number; credit: number; balance: number }> = [];
+        const sorted = [...journals].sort((a, b) => a.dateAd.localeCompare(b.dateAd));
+        for (const e of sorted) {
+          for (const l of e.lines) {
+            if (!apAccount || l.accountId !== apAccount.id || l.partyId !== supplier) continue;
+            const delta = Math.round((l.credit - l.debit) * 100) / 100;
+            if (e.dateAd < from) { opening = Math.round((opening + delta) * 100) / 100; continue; }
+            if (e.dateAd > to) continue;
+            balance = rows.length === 0 ? Math.round((opening + delta) * 100) / 100 : Math.round((balance + delta) * 100) / 100;
+            rows.push({ dateAd: e.dateAd, dateBs: e.dateBs, voucherNo: e.voucherNo, narration: l.narration || e.narration, debit: l.debit, credit: l.credit, balance });
+          }
+        }
+        setSupplierLedger({ opening, rows, closing: rows.length ? rows[rows.length - 1].balance : opening });
+      }
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
       else if (tab === 'reorder') setAlerts(await fetchInventoryAlerts());
@@ -209,7 +236,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
     } finally {
       setLoading(false);
     }
-  }, [tab, from, to, partyType, accounts, accountId, cashAccountId, bankAccountId, selectedCustomer]);
+  }, [suppliers, tab, from, to, partyType, accounts, accountId, cashAccountId, bankAccountId, selectedCustomer, selectedSupplier]);
 
   useEffect(() => {
     void load();
@@ -314,6 +341,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ['', '', '', selectedCustomer, '', '', customerLedger.opening],
         ...customerLedger.rows.map((r) => [r.dateAd, r.dateBs, r.voucherNo, r.narration, r.debit, r.credit, r.balance]),
         ['', '', '', 'Closing Balance', '', '', customerLedger.closing],
+      ], 'xlsx');
+    } else if (tab === 'supplierledger' && supplierLedger) {
+      exportSheetFile(`Supplier_Ledger_${selectedSupplier || 'Supplier'}`, ['Date AD', 'Date BS', 'Voucher', 'Particulars', 'Debit', 'Credit', 'Balance'], [
+        ['', '', '', selectedSupplier, '', '', supplierLedger.opening],
+        ...supplierLedger.rows.map((r) => [r.dateAd, r.dateBs, r.voucherNo, r.narration, r.debit, r.credit, r.balance]),
+        ['', '', '', 'Closing Balance', '', '', supplierLedger.closing],
       ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -422,6 +455,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
             <select value={selectedCustomer} onChange={(e) => setSelectedCustomer(e.target.value)} className={`${inputCls} ml-2`} aria-label="Customer ledger">
               <option value="">Select customer…</option>
               {customerNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          )}
+          {tab === 'supplierledger' && (
+            <select value={selectedSupplier} onChange={(e) => setSelectedSupplier(e.target.value)} className={`${inputCls} ml-2`} aria-label="Supplier ledger">
+              <option value="">Select supplier…</option>
+              {suppliers.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
             </select>
           )}
           {tab === 'aging' && (
@@ -831,6 +870,38 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
                     </tr>
                   ))}
                   {customerLedger.rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No ledger entries for this customer in the period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {!loading && tab === 'supplierledger' && supplierLedger && (
+          <div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Supplier" value={selectedSupplier || '—'} />
+              <MetricCard label="Opening Payable" value={money(supplierLedger.opening)} />
+              <MetricCard label="Entries" value={String(supplierLedger.rows.length)} />
+              <MetricCard label="Closing Payable" value={money(supplierLedger.closing)} tone="text-amber-700" />
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50">
+                  <th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Voucher</th><th className="px-3 py-2 font-medium">Particulars</th><th className="px-3 py-2 font-medium text-right">Debit</th><th className="px-3 py-2 font-medium text-right">Credit</th><th className="px-3 py-2 font-medium text-right">Balance</th>
+                </tr></thead>
+                <tbody>
+                  <tr className="border-b border-slate-100 bg-slate-50"><td colSpan={3} className="px-3 py-2 font-medium text-slate-600">Opening balance</td><td className="px-3 py-2 text-right tabular-nums font-mono">{money(supplierLedger.opening)}</td><td /><td /></tr>
+                  {supplierLedger.rows.map((r, i) => (
+                    <tr key={`${r.voucherNo}-${i}`} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-2 whitespace-nowrap"><span className="font-mono">{r.dateAd}</span><span className="block text-[10px] text-slate-400">{r.dateBs}</span></td>
+                      <td className="px-3 py-2 font-mono text-slate-600">{r.voucherNo}</td>
+                      <td className="px-3 py-2 text-slate-700">{r.narration}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.debit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.credit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{money(r.balance)}</td>
+                    </tr>
+                  ))}
+                  {supplierLedger.rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No ledger entries for this supplier in the period.</td></tr>}
                 </tbody>
               </table>
             </div>
