@@ -1,0 +1,13 @@
+.git
+node_modules
+dist
+data
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+coverage
+*.log
+docs
