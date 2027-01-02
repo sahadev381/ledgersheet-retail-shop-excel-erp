@@ -32,7 +32,7 @@ interface ReportsSheetProps {
   shopName: string;
 }
 
-type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
+type TabId = 'pl' | 'trial' | 'balance' | 'cashflow' | 'ledger' | 'daybook' | 'journal' | 'cashbook' | 'bankbook' | 'arsummary' | 'apsummary' | 'apaging' | 'customerledger' | 'supplierledger' | 'vatsales' | 'bikri' | 'kharid' | 'anusuchi10' | 'anusuchi13' | 'filings' | 'aging' | 'item' | 'reorder' | 'tax';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'pl', label: 'Profit & Loss' },
@@ -53,6 +53,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'bikri', label: 'Bikri Khata' },
   { id: 'kharid', label: 'Kharid Khata' },
   { id: 'anusuchi10', label: 'Anusuchi 10' },
+  { id: 'anusuchi13', label: 'Anusuchi 13' },
   { id: 'filings', label: 'Filing Calendar' },
   { id: 'aging', label: 'Udhaaro Aging' },
   { id: 'item', label: 'Item-wise Profit' },
@@ -125,6 +126,7 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
   const [bikriSales, setBikriSales] = useState<any>(null);
   const [kharidPurchases, setKharidPurchases] = useState<any>(null);
   const [anusuchi10, setAnusuchi10] = useState<any>(null);
+  const [anusuchi13, setAnusuchi13] = useState<any>(null);
   const [filings, setFilings] = useState<any>(null);
   const [reportSearch, setReportSearch] = useState('');
   const [reportCategory, setReportCategory] = useState<'All' | ReportCategory>('All');
@@ -241,6 +243,12 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
       else if (tab === 'bikri') setBikriSales(await fetchSalesRegister({ from, to }));
       else if (tab === 'kharid') setKharidPurchases(await fetchPurchaseRegister({ from, to }));
       else if (tab === 'anusuchi10') setAnusuchi10(await fetchVatReturn(from, to, 'monthly'));
+      else if (tab === 'anusuchi13') {
+        const [sales, purchases] = await Promise.all([fetchSalesRegister({ from, to }), fetchPurchaseRegister({ from, to })]);
+        const buyers = (sales.rows ?? []).filter((r: any) => r.status !== 'Voided' && Number(r.totalAmount || 0) >= 100000);
+        const suppliers = (purchases.rows ?? []).filter((r: any) => r.status === 'Received' && Number(r.totalCost || 0) >= 100000);
+        setAnusuchi13({ buyers, suppliers });
+      }
       else if (tab === 'filings') setFilings(await fetchFilingCalendar());
       else if (tab === 'aging') setAging(await fetchAgingReport(partyType, to));
       else if (tab === 'item') setItemProfit(await fetchItemProfit({ from, to }));
@@ -403,6 +411,11 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
         ['5', 'Debit-Credit', '', '', anusuchi10.netVatBeforeCredit ?? 0],
         ['6', 'Previous Credit Utilized', '', '', -Math.abs(anusuchi10.carryForward?.creditUtilized ?? 0)],
         ['7', 'Net VAT Payable', '', '', anusuchi10.netVatPayable ?? 0],
+      ], 'xlsx');
+    } else if (tab === 'anusuchi13' && anusuchi13) {
+      exportSheetFile('Anusuchi 13', ['Type', 'Date', 'Invoice', 'Name', 'PAN', 'Total'], [
+        ...(anusuchi13.buyers ?? []).map((r: any) => ['Buyer', r.dateBs || r.date, r.invoiceNo, r.customerName, r.buyerPan, r.totalAmount]),
+        ...(anusuchi13.suppliers ?? []).map((r: any) => ['Supplier', r.dateBs || r.date, r.supplierInvoiceNo || r.poNo, r.supplierName, r.supplierPan, r.totalCost]),
       ], 'xlsx');
     } else if (tab === 'aging' && aging) {
       exportSheetFile('Udhaaro Aging', ['Party', 'Invoices', '0-30', '31-60', '61-90', '90+', 'Total Due'], aging.parties.map((p) => [
@@ -1151,6 +1164,36 @@ export function ReportsSheet({ currency, suppliers, shopName }: ReportsSheetProp
               </section>
               <p className="text-[11px] text-slate-400">Cross-check: Net VAT Payable = {money(anusuchi10.netVatPayable ?? 0)} · GL ties: {anusuchi10.gl?.tiesToGl ? 'Yes' : 'Check'}</p>
             </div>
+          </div>
+        )}
+
+        {!loading && tab === 'anusuchi13' && anusuchi13 && (
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div><h3 className="text-sm font-bold text-slate-900">अनुसूची १३</h3><p className="text-[11px] text-slate-500">रु १,००,००० भन्दा माथिका प्रति-कारोबार विवरण · {shopName}</p></div>
+              <button type="button" onClick={() => window.print()} className="px-3 py-1.5 text-xs font-semibold text-white bg-[#107c41] rounded-md">Print</button>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <MetricCard label="Buyers" value={String(anusuchi13.buyers?.length ?? 0)} />
+              <MetricCard label="Taxable Sales ≥1L" value={money((anusuchi13.buyers ?? []).reduce((s: number, r: any) => s + Number(r.totalAmount || 0), 0))} />
+              <MetricCard label="Suppliers" value={String(anusuchi13.suppliers?.length ?? 0)} />
+              <MetricCard label="Taxable Purchases ≥1L" value={money((anusuchi13.suppliers ?? []).reduce((s: number, r: any) => s + Number(r.totalCost || 0), 0))} />
+            </div>
+            {[
+              ['खरिदकर्ता विवरण', anusuchi13.buyers ?? [], 'invoiceNo', 'customerName', 'buyerPan', 'totalAmount'],
+              ['आपूर्तिकर्ता विवरण', anusuchi13.suppliers ?? [], 'supplierInvoiceNo', 'supplierName', 'supplierPan', 'totalCost'],
+            ].map(([title, rows, docKey, nameKey, panKey, totalKey]: any) => (
+              <div key={title} className="bg-white border border-slate-200 rounded-lg overflow-auto mb-4">
+                <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-800">{title}</div>
+                <table className="w-full text-xs">
+                  <thead><tr className="text-left text-slate-400 border-b border-slate-200 bg-slate-50"><th className="px-3 py-2 font-medium">मिति</th><th className="px-3 py-2 font-medium">बीजक नं</th><th className="px-3 py-2 font-medium">नाम</th><th className="px-3 py-2 font-medium">PAN</th><th className="px-3 py-2 font-medium text-right">जम्मा (रु)</th></tr></thead>
+                  <tbody>
+                    {rows.map((r: any) => <tr key={r.id} className="border-b border-slate-100 last:border-0"><td className="px-3 py-2 font-mono">{r.dateBs || r.date}</td><td className="px-3 py-2 font-mono">{r[docKey] || r.poNo || r.invoiceNo}</td><td className="px-3 py-2">{r[nameKey]}</td><td className="px-3 py-2 font-mono text-slate-500">{r[panKey] || '—'}</td><td className="px-3 py-2 text-right tabular-nums">{money(Number(r[totalKey] || 0))}</td></tr>)}
+                    {rows.length === 0 && <tr><td colSpan={5} className="px-3 py-5 text-center text-slate-400">No transaction reached the threshold this period.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            ))}
           </div>
         )}
 
